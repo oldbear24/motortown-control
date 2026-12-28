@@ -51,9 +51,10 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Isolation of organizations: REST, custom routes, realtime, relations, all roles | Pass |
 | Pairing: expired, replayed, concurrent, guessed codes; revocation, rotation | Pass |
 | Outage, PC shutdown during it, replay without gaps or duplicates | Pass; the outage lasted seconds, not the 30 minutes of the test matrix |
-| Browser tests: two people, invitation, shared map, hiding, routes, trips, phone width | 12 of 12 pass in Chrome |
+| Browser tests: two people, invitation, shared map, hiding, routes, trips, phone width | 12 of 12 pass in Chrome, on Windows and in CI |
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
-| Docker image, Compose, restart with data | Pass in CI. Docker is not installed on the development PC |
+| Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
+| Tray program: start, pairing data, upload, revocation | Pass on Windows in CI; menu not tested |
 | Backup and restore | Pass as an automated test |
 | Load: 10 agents, 20 dashboards | Pass for 40 s; numbers in [architecture.md](architecture.md) |
 | Known vulnerabilities | None in called Go code or npm packages; one low alert without a fix ([security.md](security.md)) |
