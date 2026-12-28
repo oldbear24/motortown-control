@@ -138,11 +138,12 @@ func (w *world) game() (pause *atomic.Bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	w.t.Cleanup(func() { cancel(); conn.Close() })
 	go func() {
-		for ctx.Err() == nil {
+		for last := time.Now(); ctx.Err() == nil; time.Sleep(20 * time.Millisecond) {
+			now := time.Now() // timers are coarse on Windows, so the real time is used
 			if !pause.Load() {
-				_, _ = conn.Write(sim.Step(0.02))
+				_, _ = conn.Write(sim.Step(now.Sub(last).Seconds()))
 			}
-			time.Sleep(20 * time.Millisecond)
+			last = now
 		}
 	}()
 	return pause

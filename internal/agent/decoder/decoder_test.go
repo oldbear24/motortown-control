@@ -127,6 +127,69 @@ func FuzzDecode(f *testing.F) {
 	})
 }
 
+// TestRecording checks a private recording of a real drive, made by "agent capture". Such
+// files contain positions and are never committed. Set MOTORTOWN_CAPTURE to use one, and
+// MOTORTOWN_DECODED to also write the decoded values for a comparison with another decoder.
+func TestRecording(t *testing.T) {
+	path := os.Getenv("MOTORTOWN_CAPTURE")
+	if path == "" {
+		t.Skip("set MOTORTOWN_CAPTURE to a recording of a real drive")
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out *json.Encoder
+	if name := os.Getenv("MOTORTOWN_DECODED"); name != "" {
+		f, err := os.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer f.Close()
+		out = json.NewEncoder(f)
+	}
+	var first, prev *decoder.Packet
+	n, driven, reported := 0, 0.0, 0.0
+	for line := range strings.Lines(string(raw)) {
+		var row struct{ Hex string }
+		if err := json.Unmarshal([]byte(line), &row); err != nil {
+			t.Fatal(err)
+		}
+		data, err := hex.DecodeString(row.Hex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := decoder.Decode(data)
+		if err != nil {
+			t.Fatalf("packet %d: %v", n, err)
+		}
+		if out != nil {
+			if err := out.Encode(p); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if prev == nil {
+			first = p
+		} else if p.VehicleID == prev.VehicleID {
+			dx, dy, dz := float64(p.PositionCm[0]-prev.PositionCm[0]), float64(p.PositionCm[1]-prev.PositionCm[1]), float64(p.PositionCm[2]-prev.PositionCm[2])
+			driven += math.Sqrt(dx*dx+dy*dy+dz*dz) / 100
+			reported += float64(p.SpeedKmh+prev.SpeedKmh) / 7.2 * float64(p.TimestampUs-prev.TimestampUs) / 1e6
+		}
+		prev = p
+		n++
+	}
+	t.Logf("%d packets, position %.0f m, speed %.0f m", n, driven, reported)
+	if first.V11 != nil && first.VehicleID == prev.VehicleID {
+		odometer := (prev.V11.OdometerKm - first.V11.OdometerKm) * 1000
+		if t.Logf("odometer %.0f m", odometer); math.Abs(odometer-reported) > 0.03*reported+5 {
+			t.Error("the odometer contradicts the speed")
+		}
+	}
+	if math.Abs(driven-reported) > 0.03*reported+5 {
+		t.Error("the positions contradict the speed: a unit or offset is wrong")
+	}
+}
+
 // TestOfficialSamples compares the decoder with the samples installed with the game.
 // They are not redistributable, so the test is skipped when the game is not present.
 // Set MOTORTOWN_DOCS to the Documentation/Telemetry directory to override the lookup.

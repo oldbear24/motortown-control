@@ -109,6 +109,9 @@ func Capabilities(s *protocol.Sample) []string {
 const (
 	SessionGap    = 2 * time.Minute
 	MaxSessionAge = 12 * time.Hour
+
+	// A larger difference between the game's clock and arrival is not a delayed packet.
+	maxDelay = 10 * time.Second
 )
 
 // Identity distinguishes vehicles as far as the game allows. Equal identities do not
@@ -145,6 +148,7 @@ type Sampler struct {
 	lastValid time.Time
 	lastEmit  time.Time
 	lastTick  int64
+	epoch     time.Time // local time at which the game's clock was zero
 }
 
 // NewSampler creates a sampler.
@@ -156,25 +160,43 @@ func NewSampler(interval time.Duration, source string, shareMoney bool, newSessi
 // is adjusted while the agent is running.
 func (s *Sampler) Wall(at time.Time) time.Time { return s.base.Add(at.Sub(s.base)).UTC() }
 
-// Push handles a valid packet.
-func (s *Sampler) Push(p *decoder.Packet, at time.Time) ([]Output, error) {
+// captureTime places a packet on the local clock by the game's own timestamp. When this
+// PC is busy, several seconds of packets can be read at once; stamped with the time of
+// reading, the vehicle would seem to jump. Packets can only be late, never early, so the
+// smallest delay seen so far gives the best estimate.
+func (s *Sampler) captureTime(p *decoder.Packet, received time.Time) time.Time {
+	tick := time.Duration(p.TimestampUs) * time.Microsecond
+	delay := received.Sub(s.epoch.Add(tick))
+	if s.epoch.IsZero() || delay < 0 || delay > maxDelay {
+		s.epoch = received.Add(-tick)
+		return received
+	}
+	return received.Add(-delay)
+}
+
+// Push handles a valid packet that was received at the given time.
+func (s *Sampler) Push(p *decoder.Packet, received time.Time) ([]Output, error) {
 	var out []Output
 	ident := identity{id: p.VehicleID, hash: p.ClassHash}
 	if p.V11 != nil {
 		ident.key = p.V11.VehicleKey
 	}
-	if s.open && (ident != s.ident || at.Sub(s.lastValid) > SessionGap || p.TimestampUs < s.lastTick || at.Sub(s.started) > MaxSessionAge) {
+	if s.open && (ident != s.ident || received.Sub(s.lastValid) > SessionGap || p.TimestampUs < s.lastTick || received.Sub(s.started) > MaxSessionAge) {
 		out = append(out, s.end())
 	}
+	if p.TimestampUs < s.lastTick {
+		s.epoch = time.Time{} // the game was restarted, and its clock with it
+	}
+	at := s.captureTime(p, received)
 	if !s.open {
 		id, ordinal, err := s.newSession()
 		if err != nil {
 			return out, err
 		}
 		s.open, s.sessionID, s.ordinal, s.seq = true, id, ordinal, 0
-		s.started, s.ident, s.lastEmit = at, ident, time.Time{}
+		s.started, s.ident, s.lastEmit = received, ident, time.Time{}
 	}
-	s.lastValid, s.lastTick = at, p.TimestampUs
+	s.lastValid, s.lastTick = received, p.TimestampUs
 	// The small tolerance keeps a 1 Hz rate when frames arrive slightly early.
 	if !s.lastEmit.IsZero() && at.Sub(s.lastEmit) < s.interval-10*time.Millisecond {
 		return out, nil

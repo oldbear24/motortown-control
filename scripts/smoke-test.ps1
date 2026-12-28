@@ -4,10 +4,14 @@
   Tests the whole path on this PC with separate programs: synthetic UDP packets in the
   game's native format -> agent -> server -> live record. The game is not needed, and
   all data is temporary. It takes about 20 seconds.
+.PARAMETER Replay
+  Sends a recording made by "agent capture" instead of synthetic packets, in real time,
+  and shows the trip that the server calculates from it.
 .PARAMETER Tray
   Tests the windowed tray program instead of the command line. Shows a tray icon.
 #>
-param([switch]$Tray)
+param([switch]$Tray, [string]$Replay)
+if ($Replay) { $Replay = (Resolve-Path $Replay).Path }
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 $root = Split-Path $PSScriptRoot -Parent
@@ -54,13 +58,19 @@ try {
     $agent = if ($Tray) { Start-Process "$work\MotorTownFleetAgent.exe" -PassThru }
     else { Start-Process "$work\agent.exe" 'run' -PassThru -WindowStyle Hidden -RedirectStandardError "$work\agent.err" }
     Wait-Until 'agent status' { (& "$work\agent.exe" status) -match 'online' } | Out-Null
-    & "$work\telemetry-fixture.exe" --target "127.0.0.1:$udp" --duration 6s --vehicle 2 | Out-Null
+    if ($Replay) { & "$work\telemetry-fixture.exe" --target "127.0.0.1:$udp" --replay $Replay | Out-Null }
+    else { & "$work\telemetry-fixture.exe" --target "127.0.0.1:$udp" --duration 6s --vehicle 2 | Out-Null }
     $live = Wait-Until 'live record' { (Invoke-RestMethod "$api/collections/live_vehicle_states/records" -Headers $auth).items | Select-Object -First 1 }
     if ($live.source -ne 'native_udp' -or $null -eq $live.position -or $null -eq $live.metrics.coolantTempC -or $live.metrics.trailerCount -ne 1) {
         throw "Unexpected live record: $($live | ConvertTo-Json -Depth 5 -Compress)"
     }
     "  {0}: {1} km/h, coolant {2} C, fuel {3} L, protocol {4}" -f $live.vehicleRef.name, $live.metrics.speedKmh, $live.metrics.coolantTempC, $live.metrics.fuelL, $live.metrics.protocolVersion | Write-Host
 
+    if ($Replay) {
+        Step 'Waiting for the trip'
+        $trip = Wait-Until 'trip' { (Invoke-RestMethod "$api/collections/trips/records" -Headers $auth).items | Where-Object { $_.sampleCount -ge 55 } | Select-Object -First 1 } 40
+        "  {0} m ({1}), odometer {2} m, {3} L of fuel, {4} s, highest speed {5} km/h, quality {6}" -f $trip.distanceM, $trip.distanceMethod, $trip.odometerDistanceM, $trip.fuelUsedL, $trip.durationS, $trip.maxSpeedKmh, ($trip.quality | ConvertTo-Json -Compress) | Write-Host
+    }
     Step 'Revoking the agent'
     $id = (Invoke-RestMethod "$api/collections/agents/records" -Headers $auth).items[0].id
     Invoke-RestMethod "$api/fleet/v1/agents/revoke" @json -Headers $auth -Body "{`"agentId`":`"$id`"}" | Out-Null

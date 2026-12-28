@@ -150,15 +150,17 @@ func simulate(ctx context.Context, sim *providers.Simulator, ch chan<- udp.Datag
 	defer close(ch)
 	t := time.NewTicker(100 * time.Millisecond)
 	defer t.Stop()
+	last := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case now := <-t.C:
 			select {
-			case ch <- udp.Datagram{Data: sim.Step(0.1), At: now}:
+			case ch <- udp.Datagram{Data: sim.Step(min(now.Sub(last).Seconds(), 1)), At: now}:
 			default:
 			}
+			last = now
 		}
 	}
 }

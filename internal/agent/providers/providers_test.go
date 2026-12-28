@@ -118,6 +118,51 @@ func TestSamplerRateAndSessions(t *testing.T) {
 	}
 }
 
+// The PC is busy for three seconds and then reads everything at once.
+func TestLatePacketsKeepTheirTime(t *testing.T) {
+	s, start, f := sampler(), time.Now(), base()
+	var outs []Output
+	for i := range 1200 { // 20 seconds at 60 Hz
+		sent := time.Duration(i) * time.Second / 60
+		received := sent + 2*time.Millisecond
+		if sent >= 8*time.Second && sent < 11*time.Second {
+			received = 11*time.Second + 2*time.Millisecond
+		}
+		f.TimestampUs = 77_000_000 + sent.Microseconds()
+		o, err := s.Push(packet(t, f), start.Add(received))
+		if err != nil {
+			t.Fatal(err)
+		}
+		outs = append(outs, o...)
+	}
+	if len(outs) != 20 {
+		t.Fatalf("%d samples from 20 seconds", len(outs))
+	}
+	for i := 1; i < len(outs); i++ {
+		if d := outs[i].Sample.CapturedAt.Sub(outs[i-1].Sample.CapturedAt); (d - time.Second).Abs() > 20*time.Millisecond {
+			t.Fatalf("sample %d follows after %s", i+1, d)
+		}
+	}
+}
+
+// A game clock that has nothing to do with the arrival time must not produce old samples.
+func TestImplausibleGameClockIsIgnored(t *testing.T) {
+	s, start, f := sampler(), time.Now(), base()
+	for i := range 60 {
+		at := start.Add(time.Duration(i) * time.Second)
+		f.TimestampUs = 1_000_000 + int64(i)*1000 // almost stands still
+		outs, err := s.Push(packet(t, f), at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range outs {
+			if late := at.Sub(o.Sample.CapturedAt); late > maxDelay {
+				t.Fatalf("a current sample is dated %s back", late)
+			}
+		}
+	}
+}
+
 func TestSimulatorIsPlausible(t *testing.T) {
 	for variant := range 3 {
 		sim, err := NewSimulator(variant)

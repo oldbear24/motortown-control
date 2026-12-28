@@ -34,7 +34,7 @@ const (
 	movingKmh    = 2.0
 	minDistanceM = 100.0
 	minCoverage  = 0.9 // share of driving time a distance method must cover
-	maxFuelLps   = 1.0 // faster drops are not consumption (sale, vehicle reset)
+	maxFuelLps   = 3.0 // faster drops are not consumption (sale, vehicle reset); a real semi reached 0.49
 )
 
 // Quality describes how trustworthy a trip is.
