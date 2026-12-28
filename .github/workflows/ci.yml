@@ -153,3 +153,15 @@ jobs:
           token=$(curl -fsS -H 'Content-Type: application/json' -d '{"identity":"ops@example.test","password":"a password for ci only"}' http://localhost:8090/api/collections/_superusers/auth-with-password | jq -r .token)
           curl -fsS -X POST -H "Authorization: $token" -H 'Content-Type: application/json' -d '{"name":"ci.zip"}' http://localhost:8090/api/backups
           ./scripts/backup.sh "$RUNNER_TEMP/copies"
+      - name: Compose file for Coolify
+        env:
+          SERVICE_URL_FLEET: https://fleet.example.com
+          APP_ALLOW_REGISTRATION: "true"
+        run: |
+          # The host port is still taken by the previous steps, as it was on a real server.
+          docker compose -p coolify -f deploy/compose.coolify.yaml up -d --wait --wait-timeout 120
+          test -z "$(docker port "$(docker compose -p coolify -f deploy/compose.coolify.yaml ps -q fleet)")"
+          # A proxy in the same network, like the one of Coolify.
+          docker run -d --name proxy --network coolify_default -p 18080:80 caddy:2-alpine caddy reverse-proxy --from :80 --to fleet:8090
+          curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://localhost:18080/api/fleet/v1/config | grep -q '"allowRegistration":true'
+          curl -fsSI http://localhost:18080/ | grep -i '^strict-transport-security'

@@ -29,7 +29,7 @@ Agents and browsers on other computers need HTTPS.
   `docker compose -f compose.yaml -f compose.https.yaml up -d`.
 - **Existing reverse proxy:** forward to port 8090, set `APP_PUBLIC_URL` and `APP_TRUSTED_PROXY_HEADER=X-Forwarded-For`, and
   turn response buffering off for `/api/realtime`. If the proxy runs on another host, set `FLEET_BIND` to a private address.
-- **Coolify:** [deploy/coolify.md](../deploy/coolify.md).
+- **Coolify:** use `compose.coolify.yaml`, see [deploy/coolify.md](../deploy/coolify.md).
 
 Set `APP_TRUSTED_PROXY_HEADER` only behind a proxy that sets the header itself. Without it, all visitors share one rate
 limit; with it but without a proxy, visitors can evade the limits.

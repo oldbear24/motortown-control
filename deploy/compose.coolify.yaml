@@ -1,0 +1,30 @@
+# For Coolify: from this repository (build strategy "Compose") or pasted as a new resource.
+# There is deliberately no "ports:" section. Coolify's proxy reaches the container directly,
+# so nothing can collide with other programs on the server. Give the service the domain
+# https://your-domain:8090 - the number is the internal port and not part of the address
+# that people open. See coolify.md.
+services:
+  fleet:
+    image: ghcr.io/oldbear24/motortown-control:${FLEET_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      APP_PUBLIC_URL: ${SERVICE_URL_FLEET}
+      APP_TRUSTED_PROXY_HEADER: X-Forwarded-For
+      APP_ALLOW_REGISTRATION: ${APP_ALLOW_REGISTRATION:-false}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
+      APP_SUPERUSER_IPS: ${APP_SUPERUSER_IPS:-}
+      APP_SAMPLE_RETENTION: ${APP_SAMPLE_RETENTION:-24h}
+      APP_TRACK_RETENTION: ${APP_TRACK_RETENTION:-720h}
+      APP_BACKUP_CRON: "0 3 * * *"
+      APP_BACKUP_KEEP: ${APP_BACKUP_KEEP:-7}
+    volumes:
+      - data:/app/pb_data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+
+volumes:
+  data:

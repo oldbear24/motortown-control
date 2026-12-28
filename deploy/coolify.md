@@ -1,24 +1,28 @@
 # Coolify
 
-1. Create a resource from the public repository `https://github.com/oldbear24/motortown-control`, build pack **Dockerfile**,
-   location `/deploy/Dockerfile`, base directory `/`, port `8090`.
-2. Set the domain with `https://`. Traefik obtains the certificate.
-3. Add a persistent volume with the destination `/app/pb_data`. **Without it, every deployment deletes all data.**
-4. Environment variables:
+Use [compose.coolify.yaml](compose.coolify.yaml), not `compose.yaml`: that one publishes port 8090 on the server, which fails with
+`port is already allocated` if another program uses it, and bypasses Coolify's proxy.
+
+1. Create the resource in one of two ways:
+   - **From the public repository** `https://github.com/oldbear24/motortown-control`: build strategy (build pack) **Compose**, base
+     directory `/deploy`, Docker Compose location `/compose.coolify.yaml`.
+   - **Pasted:** a new Docker Compose resource with the content of the file.
+2. Give the service `fleet` the domain `https://your-domain:8090`. The number tells the proxy the internal port. People open
+   `https://your-domain`.
+3. Environment variables:
 
    | Name | Value |
    |---|---|
-   | `APP_PUBLIC_URL` | `https://your-domain` |
-   | `APP_TRUSTED_PROXY_HEADER` | `X-Forwarded-For` |
-   | `APP_ENCRYPTION_KEY` | output of `openssl rand -hex 32`, marked as secret |
-   | `APP_BACKUP_CRON` | `0 3 * * *` |
    | `APP_ALLOW_REGISTRATION` | `true` until your account exists, then `false` |
+   | `APP_ENCRYPTION_KEY` | Optional, for Discord alerts: output of `openssl rand -hex 32` |
 
-5. Deploy. The image has its own health check. Leave the number of replicas at one, and turn off rolling updates: two
-   processes must not use the same database.
-6. Open the domain, create your account and organization, turn registration off and deploy again.
+4. Deploy, open the domain, and create your account and organization. Then set `APP_ALLOW_REGISTRATION` to `false` and deploy again.
+   People you invite can still register.
 
-To check live updates, open the map in two browsers: a change in one must appear in the other within two seconds. If it does
-not, a proxy in front of Traefik buffers `/api/realtime`.
+The data is in the volume `data`. Do not delete it with the resource, and never run two copies on it. To update, deploy again with
+the option to pull the latest image, or set `FLEET_VERSION` to a fixed version.
 
-These steps follow Coolify's documentation. They have not been run on a Coolify server yet; the container itself is tested in CI.
+To check live updates, open the map in two browsers: a change in one must appear in the other within two seconds. If it does not, a
+proxy in front of Coolify buffers `/api/realtime`.
+
+These steps follow Coolify's documentation. The file is started in CI, but not on a Coolify server.
