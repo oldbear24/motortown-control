@@ -5,7 +5,7 @@ import { Loaded } from "../components/ui";
 import { InvitePage } from "../features/auth/InvitePage";
 import { LoginPage } from "../features/auth/LoginPage";
 import { WelcomePage } from "../features/auth/WelcomePage";
-import { pb } from "../lib/api";
+import { keepSignedIn, pb } from "../lib/api";
 import { useCollection, useThresholds, useUser } from "../lib/data";
 import type { Company, Membership } from "../types";
 import { AppContext, type AppState } from "./context";
@@ -45,6 +45,7 @@ export function App() {
 function SignedIn({ user }: { user: AppState["user"] }) {
   const companies = useQuery({ queryKey: ["companies", user.id], queryFn: () => pb.collection("companies").getFullList<Company>({ sort: "created" }) });
   const [selected, setSelected] = useState(() => localStorage.getItem(selectedKey) ?? "");
+  useEffect(() => void keepSignedIn(), []);
   const select = useCallback((id: string) => {
     localStorage.setItem(selectedKey, id);
     setSelected(id);

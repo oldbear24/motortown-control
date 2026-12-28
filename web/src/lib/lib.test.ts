@@ -1,4 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { ClientResponseError } from "pocketbase";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { keepSignedIn, pb } from "./api";
 import { applyEvent } from "./data";
 import { applyAffine, fromLatLng, imageMatrix, toLatLng } from "./coords";
 import { UNAVAILABLE, age, distance, duration, gear, num, withUnit } from "./format";
@@ -60,6 +62,31 @@ describe("coordinates", () => {
   it("applies transforms", () => {
     expect(applyAffine({ a: 2, b: 0, c: 5, d: 0, e: 3, f: -1 }, 10, 10)).toEqual({ x: 25, y: 29 });
     expect(imageMatrix(100, 50, { x: 10, y: 20 }, { x: 210, y: 20 }, { x: 10, y: 120 })).toBe("matrix(2,0,0,2,10,20)");
+  });
+});
+
+describe("session", () => {
+  const token = `x.${btoa(JSON.stringify({ exp: 4_000_000_000 }))}.x`;
+  const day = 86_400_000;
+  afterEach(() => {
+    vi.restoreAllMocks();
+    localStorage.clear();
+    pb.authStore.clear();
+  });
+  it("is renewed once a day and ends only when the server rejects it", async () => {
+    const refresh = vi.spyOn(pb.collection("users"), "authRefresh").mockResolvedValue({} as never);
+    await keepSignedIn(10 * day);
+    expect(refresh).not.toHaveBeenCalled(); // not signed in
+    pb.authStore.save(token);
+    await keepSignedIn(10 * day);
+    await keepSignedIn(10 * day + 5000);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    refresh.mockRejectedValueOnce(new ClientResponseError({ status: 0 }));
+    await keepSignedIn(12 * day);
+    expect(pb.authStore.isValid).toBe(true); // only the network failed
+    refresh.mockRejectedValueOnce(new ClientResponseError({ status: 401 }));
+    await keepSignedIn(14 * day);
+    expect(pb.authStore.isValid).toBe(false);
   });
 });
 

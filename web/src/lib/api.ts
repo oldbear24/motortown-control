@@ -3,6 +3,20 @@ import PocketBase, { ClientResponseError } from "pocketbase";
 export const pb = new PocketBase(window.location.origin);
 pb.autoCancellation(false);
 
+const refreshKey = "fleet.session";
+
+/** Renews the sign-in once a day, so that people who use the app stay signed in. */
+export async function keepSignedIn(now = Date.now()): Promise<void> {
+  if (!pb.authStore.isValid || now - Number(localStorage.getItem(refreshKey) ?? 0) < 86_400_000) return;
+  localStorage.setItem(refreshKey, String(now));
+  try {
+    await pb.collection("users").authRefresh();
+  } catch (e) {
+    // The account was removed or its password was changed. Other failures are temporary.
+    if (e instanceof ClientResponseError && [401, 403, 404].includes(e.status)) pb.authStore.clear();
+  }
+}
+
 const prefix = "/api/fleet/v1";
 
 export class ApiError extends Error {
