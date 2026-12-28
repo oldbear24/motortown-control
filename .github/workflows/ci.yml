@@ -72,6 +72,12 @@ jobs:
       - name: Build
         shell: pwsh
         run: ./scripts/build-agent.ps1 -Version "0.1.0-ci.${{ github.run_number }}"
+      - name: Whole path with the command line agent
+        shell: pwsh
+        run: ./scripts/smoke-test.ps1
+      - name: Whole path with the tray program
+        shell: pwsh
+        run: ./scripts/smoke-test.ps1 -Tray
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: agent-windows-x64
@@ -123,3 +129,27 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/docker-smoke.sh
+
+  readme:
+    name: README quick start
+    if: github.event_name != 'pull_request' # builds the main branch, as a new user would
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Start from the Compose file alone
+        run: |
+          mkdir "$RUNNER_TEMP/new" && cp deploy/compose.yaml "$RUNNER_TEMP/new/" && cd "$RUNNER_TEMP/new"
+          echo "APP_ALLOW_REGISTRATION=true" > .env
+          docker compose up -d --wait --wait-timeout 120
+          curl -fsS http://localhost:8090/api/fleet/v1/config | tee /dev/stderr | grep -q '"allowRegistration":true'
+      - name: Backup script
+        run: |
+          docker compose -p motortown-fleet exec -T fleet /app/server healthcheck
+          # The nightly backup is not due during the test, so one is created through the API.
+          docker compose -p motortown-fleet exec -T fleet /app/server superuser upsert ops@example.test 'a password for ci only'
+          token=$(curl -fsS -H 'Content-Type: application/json' -d '{"identity":"ops@example.test","password":"a password for ci only"}' http://localhost:8090/api/collections/_superusers/auth-with-password | jq -r .token)
+          curl -fsS -X POST -H "Authorization: $token" -H 'Content-Type: application/json' -d '{"name":"ci.zip"}' http://localhost:8090/api/backups
+          ./scripts/backup.sh "$RUNNER_TEMP/copies"

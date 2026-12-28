@@ -16,6 +16,10 @@ echo '--- pages and security headers'
 curl -fsS "$base/api/fleet/v1/health" | grep -q '"ok"'
 curl -fsS "$base/map" | grep -q '<div id="root">'
 curl -fsSI "$base/" | tr -d '\r' | grep -i '^content-security-policy: default-src'
+curl -fsS "$base/api/fleet/v1/config" | grep -q '"agentDownload":true'
+curl -fsS "$base/download/agent.exe" -o /tmp/smoke-agent.exe
+[ "$(head -c 2 /tmp/smoke-agent.exe)" = MZ ]
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$base/download/missing.exe")" = 404 ]
 [ "$(docker inspect -f '{{.Config.User}}' "$(compose ps -q fleet)")" = nonroot ] || [ "$(docker inspect -f '{{.Config.User}}' "$(compose ps -q fleet)")" = 65532 ]
 
 echo '--- account survives a restart'

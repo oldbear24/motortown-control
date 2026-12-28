@@ -1,0 +1,78 @@
+#Requires -Version 7
+<#
+.SYNOPSIS
+  Tests the whole path on this PC with separate programs: synthetic UDP packets in the
+  game's native format -> agent -> server -> live record. The game is not needed, and
+  all data is temporary. It takes about 20 seconds.
+.PARAMETER Tray
+  Tests the windowed tray program instead of the command line. Shows a tray icon.
+#>
+param([switch]$Tray)
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+$root = Split-Path $PSScriptRoot -Parent
+$work = Join-Path ([IO.Path]::GetTempPath()) "fleet-smoke-$([guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory $work | Out-Null
+$port, $udp = 18091, 43331
+$api = "http://localhost:$port/api"
+$server = $agent = $null
+$names = 'PB_DATA_DIR', 'APP_HTTP_ADDR', 'APP_PUBLIC_URL', 'APP_PUBLIC_DIR', 'MTFLEET_AGENT_DIR'
+$saved = @{}; $names | ForEach-Object { $saved[$_] = [Environment]::GetEnvironmentVariable($_) }
+
+function Step($text) { Write-Host "- $text" }
+function Wait-Until($what, [scriptblock]$test, $seconds = 20) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $end) { try { $r = & $test; if ($r) { return $r } } catch { }; Start-Sleep -Milliseconds 300 }
+    throw "Timeout: $what"
+}
+try {
+    Step 'Building'
+    Push-Location $root
+    try {
+        foreach ($c in 'server', 'agent', 'telemetry-fixture') { go build -o "$work\$c.exe" "./cmd/$c" }
+        if ($Tray) { go build -ldflags '-H=windowsgui -X main.defaultCommand=tray' -o "$work\MotorTownFleetAgent.exe" ./cmd/agent }
+    }
+    finally { Pop-Location }
+
+    $env:PB_DATA_DIR, $env:APP_HTTP_ADDR, $env:APP_PUBLIC_URL = "$work\data", "127.0.0.1:$port", "http://localhost:$port"
+    $env:APP_PUBLIC_DIR, $env:MTFLEET_AGENT_DIR = "$work\none", "$work\agent"
+    'smoke test password' | & "$work\server.exe" create-user smoke@example.test Smoke 2>$null | Out-Null
+    $server = Start-Process "$work\server.exe" 'serve' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$work\server.log" -RedirectStandardError "$work\server.err"
+    Wait-Until 'server health' { (Invoke-RestMethod "$api/fleet/v1/health").status -eq 'ok' } | Out-Null
+
+    Step 'Creating an organization and pairing the agent'
+    $json = @{ ContentType = 'application/json'; Method = 'Post' }
+    $login = Invoke-RestMethod "$api/collections/users/auth-with-password" @json -Body '{"identity":"smoke@example.test","password":"smoke test password"}'
+    $auth = @{ Authorization = "Bearer $($login.token)" }
+    $company = (Invoke-RestMethod "$api/fleet/v1/companies" @json -Headers $auth -Body '{"name":"Smoke test"}').id
+    $code = (Invoke-RestMethod "$api/fleet/v1/pairing/codes" @json -Headers $auth -Body "{`"company`":`"$company`"}").code
+    & "$work\agent.exe" set port $udp | Out-Null
+    $code | & "$work\agent.exe" pair --server "http://localhost:$port" --name 'Smoke PC' | Out-Null
+    if (Select-String -Path "$work\agent\*" -Pattern 'mtfa_' -Quiet) { throw 'The credential is stored in plain text.' }
+
+    Step 'Sending synthetic packets in the native format'
+    $agent = if ($Tray) { Start-Process "$work\MotorTownFleetAgent.exe" -PassThru }
+    else { Start-Process "$work\agent.exe" 'run' -PassThru -WindowStyle Hidden -RedirectStandardError "$work\agent.err" }
+    Wait-Until 'agent status' { (& "$work\agent.exe" status) -match 'online' } | Out-Null
+    & "$work\telemetry-fixture.exe" --target "127.0.0.1:$udp" --duration 6s --vehicle 2 | Out-Null
+    $live = Wait-Until 'live record' { (Invoke-RestMethod "$api/collections/live_vehicle_states/records" -Headers $auth).items | Select-Object -First 1 }
+    if ($live.source -ne 'native_udp' -or $null -eq $live.position -or $null -eq $live.metrics.coolantTempC -or $live.metrics.trailerCount -ne 1) {
+        throw "Unexpected live record: $($live | ConvertTo-Json -Depth 5 -Compress)"
+    }
+    "  {0}: {1} km/h, coolant {2} C, fuel {3} L, protocol {4}" -f $live.vehicleRef.name, $live.metrics.speedKmh, $live.metrics.coolantTempC, $live.metrics.fuelL, $live.metrics.protocolVersion | Write-Host
+
+    Step 'Revoking the agent'
+    $id = (Invoke-RestMethod "$api/collections/agents/records" -Headers $auth).items[0].id
+    Invoke-RestMethod "$api/fleet/v1/agents/revoke" @json -Headers $auth -Body "{`"agentId`":`"$id`"}" | Out-Null
+    Wait-Until 'revocation' { (& "$work\agent.exe" status) -match 'unauthorized' } | Out-Null
+    Write-Host 'Smoke test passed.' -ForegroundColor Green
+}
+catch {
+    Get-Content "$work\server.err", "$work\agent.err", "$work\agent\agent.log" -ErrorAction SilentlyContinue | Select-Object -Last 20 | Write-Host
+    throw
+}
+finally {
+    foreach ($p in $agent, $server) { if ($p -and -not $p.HasExited) { $p.Kill(); $p.WaitForExit() } }
+    $names | ForEach-Object { [Environment]::SetEnvironmentVariable($_, $saved[$_]) }
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+}
