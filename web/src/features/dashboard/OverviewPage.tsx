@@ -94,9 +94,9 @@ export default function OverviewPage() {
         <div className="grid content-start gap-5">
           <Panel title="Fleet">
             <p>
-              {vehicles.data?.length ?? 0} vehicles are registered, {current.length} of your drivers send live data.
+              Registered vehicles: {vehicles.data?.length ?? 0}. Drivers with live data: {current.length}.
             </p>
-            {ai > 0 && <p className="mt-2 text-soft">{ai} are driven by company AI. The game does not provide live data for them.</p>}
+            {ai > 0 && <p className="mt-2 text-soft">Vehicles with company AI drivers: {ai}. The game does not provide live data for them.</p>}
           </Panel>
           <Panel title="Notifications" actions={unread.length > 0 && <Button onClick={() => void call("POST", "/notifications/read", { company: company.id }).catch(fail)}>Mark as read</Button>}>
             {notices.data?.length ? (

@@ -6,7 +6,7 @@ import { TimeChart } from "../../components/charts";
 import { Button, Check, Dialog, Empty, Notice, Page, Panel, Select, Status, useFeedback } from "../../components/ui";
 import { call, query } from "../../lib/api";
 import { useCollection, useNow } from "../../lib/data";
-import { age, distance, gear, num, parseTime, withUnit } from "../../lib/format";
+import { age, distance, duration, gear, num, parseTime, withUnit } from "../../lib/format";
 import { ageSeconds, describe, freshness } from "../../lib/freshness";
 import type { LiveState, Metrics, Trip, Vehicle } from "../../types";
 import { CoolantMeter, LimitSign, Meter } from "./gauges";
@@ -107,7 +107,7 @@ export default function DrivingPage() {
           <Panel title="Current trip">
             {trip ? (
               <p>
-                {distance(trip.distanceM)} in {Math.round(trip.durationS / 60)} minutes{trip.fuelUsedL !== null && `, ${num(trip.fuelUsedL, 1)} L of fuel used`}. <Link to={`/trips/${trip.id}`} className="font-semibold text-sign underline">Show trip</Link>
+                {distance(trip.distanceM)} in {duration(trip.durationS)}{trip.fuelUsedL !== null && `, ${num(trip.fuelUsedL, 1)} L of fuel used`}. <Link to={`/trips/${trip.id}`} className="font-semibold text-sign underline">Show trip</Link>
               </p>
             ) : (
               <p className="text-soft">A trip is recorded automatically after the first 100 metres.</p>

@@ -149,7 +149,7 @@ test("a trip is recorded with a track", async () => {
   await trip.getByRole("link").click();
   await expect(olga.getByText("Measured from positions")).toBeVisible();
   await expect(olga.getByRole("figure", { name: /Coolant temperature/ })).toBeVisible();
-  await expect(olga.locator(".leaflet-overlay-pane path").first()).toBeAttached();
+  await expect(olga.locator(".leaflet-trail-pane path").first()).toBeAttached();
 });
 
 test("a stopped agent becomes a last known position, a revoked one disappears", async () => {

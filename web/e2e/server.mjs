@@ -1,8 +1,14 @@
 // Starts a server with an empty, temporary database for the browser tests.
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+
+// On Windows the server is stopped without a chance to clean up, so older runs are removed here.
+for (const name of readdirSync(tmpdir())) {
+  const old = join(tmpdir(), name);
+  if (/^fleet-(e2e|agent)-\w{6}$/.test(name) && Date.now() - statSync(old).mtimeMs > 3_600_000) rmSync(old, { recursive: true, force: true });
+}
 
 const exe = resolve("..", "bin", process.platform === "win32" ? "server.exe" : "server");
 const dir = mkdtempSync(join(tmpdir(), "fleet-e2e-"));

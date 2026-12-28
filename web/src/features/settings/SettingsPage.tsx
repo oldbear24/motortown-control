@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useApp } from "../../app/context";
 import { Button, Copy, Dialog, Empty, Loaded, Notice, Page, Panel, Status, Table, useFeedback } from "../../components/ui";
@@ -107,6 +108,7 @@ function AddAgent({ open, onClose, agents }: { open: boolean; onClose: () => voi
   const { company, user, thresholds } = useApp();
   const { fail } = useFeedback();
   const now = useNow();
+  const config = useQuery({ queryKey: ["config"], staleTime: 60_000, queryFn: () => call<{ agentDownload: boolean }>("GET", "/config") });
   const [code, setCode] = useState<{ code: string; expiresAt: string; createdAt: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const create = async () => {
@@ -130,7 +132,16 @@ function AddAgent({ open, onClose, agents }: { open: boolean; onClose: () => voi
     <Dialog title="Connect my PC" open={open} onClose={close} wide>
       <ol className="grid list-decimal gap-5 pl-5 marker:font-bold">
         <li>
-          Copy <code>agent.exe</code> and <code>MotorTownFleetAgent.exe</code> to a folder on your gaming PC. Open a terminal in that folder and run:
+          {config.data?.agentDownload ? (
+            <>
+              Download both files into the same folder on your gaming PC:{" "}
+              <a href="/download/agent.exe" download className="font-semibold text-sign underline">agent.exe</a> and{" "}
+              <a href="/download/MotorTownFleetAgent.exe" download className="font-semibold text-sign underline">MotorTownFleetAgent.exe</a>. The programs are not signed, so Windows may ask whether you trust them.
+            </>
+          ) : (
+            <>Copy <code>agent.exe</code> and <code>MotorTownFleetAgent.exe</code> into the same folder on your gaming PC.</>
+          )}{" "}
+          Open a terminal in that folder and run:
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <code className="rounded bg-sunken px-2 py-1.5 break-all">{command}</code>
             <Copy text={command} label="Copy command" />
@@ -168,7 +179,7 @@ function AddAgent({ open, onClose, agents }: { open: boolean; onClose: () => voi
           </li>
         )}
         <li>
-          Start <code>MotorTownFleetAgent.exe</code>{company.isDemo ? " or the simulator" : " and take the driver's seat of a vehicle"}.
+          {company.isDemo ? "Wait for the connection." : <>Start <code>MotorTownFleetAgent.exe</code> and take the driver's seat of a vehicle.</>}
           <ul className="mt-2 grid gap-1" aria-live="polite">
             <li><Status tone={paired ? "good" : "idle"}>{paired ? "PC paired" : "Waiting for pairing"}</Status></li>
             <li><Status tone={online ? "good" : "idle"}>{online ? "Agent online" : "Waiting for the agent"}</Status></li>

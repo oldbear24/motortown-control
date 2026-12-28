@@ -115,6 +115,11 @@ export class WorldMap {
     L.control.zoom({ position: "bottomright" }).addTo(this.map);
     L.control.scale({ position: "bottomleft", imperial: false }).addTo(this.map);
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(this.map);
+    // Fixed layers: a track must stay visible above the road it follows, no matter which
+    // of them finishes loading first.
+    ["roads", "trail", "route"].forEach((name, i) => {
+      this.map.createPane(name).style.zIndex = String(410 + i * 10);
+    });
     this.grid.addTo(this.map);
     for (const g of Object.values(this.groups)) g.addTo(this.map);
     this.map.on("click", (e) => this.onClick?.(fromLatLng(e.latlng)));
@@ -133,7 +138,8 @@ export class WorldMap {
 
   fit(points: XY[], maxZoom = -1): void {
     if (!points.length) return;
-    this.map.fitBounds(L.latLngBounds(points.map((p) => toLatLng(p.x, p.y))).pad(0.12), { maxZoom, animate: false });
+    // More room on the right, where the name plates are.
+    this.map.fitBounds(L.latLngBounds(points.map((p) => toLatLng(p.x, p.y))), { maxZoom, animate: false, paddingTopLeft: [28, 40], paddingBottomRight: [84, 40] });
   }
 
   /** Distance between two places on the screen, in pixels. */
@@ -153,7 +159,7 @@ export class WorldMap {
 
   setRoads(lines: [number, number, number, number][]): void {
     this.groups.roads.clearLayers();
-    if (lines.length) L.polyline(lines.map(([a, b, c, d]) => [toLatLng(a, b), toLatLng(c, d)]), { color: "var(--road)", weight: 5, interactive: false }).addTo(this.groups.roads);
+    if (lines.length) L.polyline(lines.map(([a, b, c, d]) => [toLatLng(a, b), toLatLng(c, d)]), { pane: "roads", color: "var(--road)", weight: 5, interactive: false }).addTo(this.groups.roads);
   }
 
   setPoints(points: MapPoint[]): void {
@@ -174,8 +180,8 @@ export class WorldMap {
     this.groups.trail.clearLayers();
     for (const part of parts) {
       const line = part.map((p) => toLatLng(p.x, p.y));
-      L.polyline(line, { color: "var(--surface)", weight: 7, opacity: 0.9, interactive: false }).addTo(this.groups.trail);
-      L.polyline(line, { color: "var(--series-1)", weight: 3.5, interactive: false }).addTo(this.groups.trail);
+      L.polyline(line, { pane: "trail", color: "var(--surface)", weight: 8, opacity: 0.95, interactive: false }).addTo(this.groups.trail);
+      L.polyline(line, { pane: "trail", color: "var(--series-1)", weight: 4, interactive: false }).addTo(this.groups.trail);
     }
   }
 
@@ -185,7 +191,7 @@ export class WorldMap {
       if (!leg.coordinates) continue;
       const road = leg.method === "road_graph";
       // A dashed line is only a direction, a solid one follows known roads.
-      L.polyline(leg.coordinates.map(([x, y]) => toLatLng(x, y)), { color: "var(--sign)", weight: road ? 5 : 3, dashArray: road ? undefined : "2 9", lineCap: "round", interactive: false }).addTo(this.groups.route);
+      L.polyline(leg.coordinates.map(([x, y]) => toLatLng(x, y)), { pane: "route", color: "var(--sign)", weight: road ? 5 : 3, dashArray: road ? undefined : "2 9", lineCap: "round", interactive: false }).addTo(this.groups.route);
     }
     stops.forEach((s, i) => {
       const el = document.createElement("div");

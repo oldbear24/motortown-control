@@ -62,7 +62,7 @@ export default function MapPage() {
       <section aria-label="Drivers" className="max-h-[45dvh] w-full shrink-0 overflow-y-auto border-line bg-surface lg:max-h-none lg:w-80 lg:border-l">
         <div className="flex items-baseline justify-between px-4 pt-4 pb-2">
           <h2>Drivers</h2>
-          <span className="text-sm text-soft">{rows.filter((r) => r.current).length} driving data live</span>
+          <span className="text-sm text-soft">{rows.filter((r) => r.current).length} live now</span>
         </div>
         <ul>
           {rows.map(({ s, state, current, name, vehicle }) => (
