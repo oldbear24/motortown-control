@@ -146,17 +146,16 @@ func buildLeg(stops []Stop, from, to int, g *Graph, byTime bool, snapM float64, 
 		leg.Seconds = travelTime(d, a.AverageSpeedKmh)
 		return leg
 	}
-	n1, d1 := g.Nearest(s.X, s.Y)
-	n2, d2 := g.Nearest(e.X, e.Y)
-	leg.SnapFromM, leg.SnapToM = &d1, &d2
+	start, end := g.Snap(s.X, s.Y), g.Snap(e.X, e.Y)
+	leg.SnapFromM, leg.SnapToM = &start.DistM, &end.DistM
 	fail := func(problem string) Leg {
 		leg.Method, leg.Problem, leg.Coordinates = MethodNone, problem, nil
 		return leg
 	}
-	if d1 > snapM || d2 > snapM {
+	if start.DistM > snapM || end.DistM > snapM {
 		return fail("stop_too_far_from_road")
 	}
-	path, err := g.ShortestPath(n1, n2, byTime && g.Timed)
+	path, err := g.ShortestPath(start, end, byTime && g.Timed)
 	if err != nil {
 		return fail("no_road_connection")
 	}
@@ -165,10 +164,7 @@ func buildLeg(stops []Stop, from, to int, g *Graph, byTime bool, snapM float64, 
 	if a.AverageSpeedKmh != nil { // the user's own assumption wins
 		leg.Seconds = travelTime(path.LengthM, a.AverageSpeedKmh)
 	}
-	leg.Coordinates = nil
-	for _, n := range path.Nodes {
-		leg.Coordinates = append(leg.Coordinates, [2]float64{g.Nodes[n].X, g.Nodes[n].Y})
-	}
+	leg.Coordinates = path.Coordinates
 	return leg
 }
 

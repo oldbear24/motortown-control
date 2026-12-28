@@ -102,8 +102,11 @@ func Open(t testing.TB, dir string, configure func(*kit.Config)) *Env {
 		t.Fatal(err)
 	}
 	var srv *httptest.Server
-	event := &core.ServeEvent{App: app, Router: router}
+	event := &core.ServeEvent{App: app, Router: router, InstallerFunc: func(core.App, *core.Record, string) error { return nil }}
 	err = app.OnServe().Trigger(event, func(e *core.ServeEvent) error {
+		if e.InstallerFunc != nil {
+			t.Error("starting the server would open the admin setup page")
+		}
 		mux, err := e.Router.BuildMux()
 		if err != nil {
 			return err

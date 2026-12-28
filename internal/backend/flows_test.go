@@ -1,6 +1,7 @@
 package backend_test
 
 import (
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -264,7 +265,11 @@ func TestDemoAndRealDataNeverMix(t *testing.T) {
 	e := testutil.New(t, nil)
 	owner := e.User("owner")
 	for _, demo := range []bool{true, false} {
-		agent := e.Pair(e.Company(owner, "Org", demo), owner)
+		company := e.Company(owner, "Org", demo)
+		if n := total(t, e.Must(200, "GET", records("vehicles")+"?filter="+url.QueryEscape("company='"+company+"'"), owner.Token, nil)); (n > 0) != demo {
+			t.Errorf("demo=%t: %d prepared vehicles", demo, n)
+		}
+		agent := e.Pair(company, owner)
 		allowed, denied := protocol.SourceNativeUDP, protocol.SourceSynthetic
 		if demo {
 			allowed, denied = denied, allowed

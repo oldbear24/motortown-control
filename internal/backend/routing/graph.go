@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 )
 
 // Limits of an imported graph.
@@ -50,6 +51,7 @@ type link struct {
 type Graph struct {
 	Nodes    []Node
 	links    [][]link
+	segments [][2]int // every connected pair of nodes once
 	Edges    int
 	Timed    bool    // every edge has a speed
 	maxMs    float64 // fastest edge, for the time heuristic
@@ -110,20 +112,91 @@ func ParseGraph(raw []byte) (*Graph, error) {
 			g.Edges++
 		}
 	}
+	seen := make(map[[2]int]bool, g.Edges)
+	for a, links := range g.links {
+		for _, l := range links {
+			if pair := [2]int{min(a, l.to), max(a, l.to)}; a != l.to && !seen[pair] {
+				seen[pair] = true
+				g.segments = append(g.segments, pair)
+			}
+		}
+	}
 	sum := sha256.Sum256(raw)
 	g.Checksum = hex.EncodeToString(sum[:])
 	return g, nil
 }
 
-// Nearest returns the closest node and its distance.
-func (g *Graph) Nearest(x, y float64) (int, float64) {
-	best, bestD := -1, math.Inf(1)
-	for i, n := range g.Nodes {
-		if d := math.Hypot(n.X-x, n.Y-y); d < bestD {
-			best, bestD = i, d
+// Lines returns every road segment once as [x1, y1, x2, y2], for drawing.
+func (g *Graph) Lines() [][4]float64 {
+	out := make([][4]float64, len(g.segments))
+	for i, s := range g.segments {
+		a, b := g.Nodes[s[0]], g.Nodes[s[1]]
+		out[i] = [4]float64{a.X, a.Y, b.X, b.Y}
+	}
+	return out
+}
+
+// Snap is the closest point on the road network.
+type Snap struct {
+	a, b  int     // the segment's nodes
+	t     float64 // position on the segment, 0 at a and 1 at b
+	X, Y  float64
+	DistM float64
+}
+
+// Snap finds the closest point on any road, not only at intersections.
+func (g *Graph) Snap(x, y float64) Snap {
+	best := Snap{DistM: math.Inf(1)}
+	for _, s := range g.segments {
+		a, b := g.Nodes[s[0]], g.Nodes[s[1]]
+		dx, dy := b.X-a.X, b.Y-a.Y
+		t := 0.0
+		if l := dx*dx + dy*dy; l > 0 {
+			t = math.Min(1, math.Max(0, ((x-a.X)*dx+(y-a.Y)*dy)/l))
+		}
+		px, py := a.X+t*dx, a.Y+t*dy
+		if d := math.Hypot(px-x, py-y); d < best.DistM {
+			best = Snap{s[0], s[1], t, px, py, d}
 		}
 	}
-	return best, bestD
+	return best
+}
+
+func (g *Graph) link(from, to int) *link {
+	var best *link
+	for i := range g.links[from] {
+		if l := &g.links[from][i]; l.to == to && (best == nil || l.lengthM < best.lengthM) {
+			best = l
+		}
+	}
+	return best
+}
+
+// access is a way between a snapped point and a node, along the direction of travel.
+type access struct {
+	node             int
+	lengthM, seconds float64
+}
+
+// accesses lists how to leave (or reach) a snapped point. One-way roads are respected.
+func (g *Graph) accesses(s Snap, leaving bool) []access {
+	const atNode = 1e-9
+	var out []access
+	add := func(node, from, to int, share float64) {
+		if share <= atNode {
+			out = append(out, access{node: node})
+		} else if l := g.link(from, to); l != nil {
+			out = append(out, access{node, l.lengthM * share, l.seconds * share})
+		}
+	}
+	if leaving {
+		add(s.a, s.b, s.a, s.t)
+		add(s.b, s.a, s.b, 1-s.t)
+	} else {
+		add(s.a, s.a, s.b, s.t)
+		add(s.b, s.b, s.a, 1-s.t)
+	}
+	return out
 }
 
 type item struct {
@@ -148,63 +221,98 @@ var ErrDisconnected = errors.New("no road connection")
 
 // Path is a found road path.
 type Path struct {
-	Nodes   []int
-	LengthM float64
-	Seconds *float64 // nil when the graph has no speeds
+	Coordinates [][2]float64
+	LengthM     float64
+	Seconds     *float64 // nil when the graph has no speeds
 }
 
-// ShortestPath runs A*. byTime minimizes travel time and requires a timed graph.
-func (g *Graph) ShortestPath(from, to int, byTime bool) (*Path, error) {
+// ShortestPath runs A* between two points on the network. byTime minimizes travel time
+// and requires a timed graph.
+func (g *Graph) ShortestPath(from, to Snap, byTime bool) (*Path, error) {
 	if byTime && !g.Timed {
 		return nil, errors.New("the graph has no speeds")
 	}
+	weigh := func(lengthM, seconds float64) float64 {
+		if byTime {
+			return seconds
+		}
+		return lengthM
+	}
 	h := func(n int) float64 {
-		d := math.Hypot(g.Nodes[n].X-g.Nodes[to].X, g.Nodes[n].Y-g.Nodes[to].Y) * 0.99
+		d := math.Hypot(g.Nodes[n].X-to.X, g.Nodes[n].Y-to.Y) * 0.99
 		if byTime {
 			return d / g.maxMs
 		}
 		return d
 	}
-	cost := map[int]float64{from: 0}
-	prev := map[int]int{}
-	via := map[int]link{}
-	done := map[int]bool{}
-	q := &queue{{from, h(from)}}
+	type state struct {
+		cost, lengthM, seconds float64
+		prev                   int
+		done                   bool
+	}
+	states := map[int]*state{}
+	q := &queue{}
+	reach := func(n, prev int, lengthM, seconds float64) {
+		c := weigh(lengthM, seconds)
+		if s := states[n]; s == nil || c < s.cost {
+			states[n] = &state{cost: c, lengthM: lengthM, seconds: seconds, prev: prev}
+			heap.Push(q, item{n, c + h(n)})
+		}
+	}
+	best, bestCost := Path{}, math.Inf(1)
+	bestSeconds, last := 0.0, -1
+	// Both points on the same road, in a permitted direction.
+	if from.a == to.a && from.b == to.b {
+		l, share := g.link(from.a, from.b), to.t-from.t
+		if share < 0 {
+			l, share = g.link(from.b, from.a), -share
+		}
+		if l != nil || share == 0 {
+			if l != nil {
+				best.LengthM, bestSeconds = l.lengthM*share, l.seconds*share
+			}
+			bestCost = weigh(best.LengthM, bestSeconds)
+		}
+	}
+	for _, a := range g.accesses(from, true) {
+		reach(a.node, -1, a.lengthM, a.seconds)
+	}
+	goals := map[int]access{}
+	for _, a := range g.accesses(to, false) {
+		if old, ok := goals[a.node]; !ok || a.lengthM < old.lengthM {
+			goals[a.node] = a
+		}
+	}
 	for q.Len() > 0 {
-		n := heap.Pop(q).(item).node
-		if n == to {
+		it := heap.Pop(q).(item)
+		if it.priority >= bestCost {
 			break
 		}
-		if done[n] {
+		s := states[it.node]
+		if s.done {
 			continue
 		}
-		done[n] = true
-		for _, l := range g.links[n] {
-			c := cost[n] + l.lengthM
-			if byTime {
-				c = cost[n] + l.seconds
-			}
-			if old, ok := cost[l.to]; !ok || c < old {
-				cost[l.to], prev[l.to], via[l.to] = c, n, l
-				heap.Push(q, item{l.to, c + h(l.to)})
+		s.done = true
+		if end, ok := goals[it.node]; ok {
+			if c := s.cost + weigh(end.lengthM, end.seconds); c < bestCost {
+				bestCost, last = c, it.node
+				best.LengthM, bestSeconds = s.lengthM+end.lengthM, s.seconds+end.seconds
 			}
 		}
+		for _, l := range g.links[it.node] {
+			reach(l.to, it.node, s.lengthM+l.lengthM, s.seconds+l.seconds)
+		}
 	}
-	if _, ok := cost[to]; !ok {
+	if math.IsInf(bestCost, 1) {
 		return nil, ErrDisconnected
 	}
-	p := &Path{Nodes: []int{to}}
-	seconds := 0.0
-	for n := to; n != from; n = prev[n] {
-		p.LengthM += via[n].lengthM
-		seconds += via[n].seconds
-		p.Nodes = append(p.Nodes, prev[n])
+	for n := last; n >= 0; n = states[n].prev {
+		best.Coordinates = append(best.Coordinates, [2]float64{g.Nodes[n].X, g.Nodes[n].Y})
 	}
-	for i, j := 0, len(p.Nodes)-1; i < j; i, j = i+1, j-1 {
-		p.Nodes[i], p.Nodes[j] = p.Nodes[j], p.Nodes[i]
-	}
+	slices.Reverse(best.Coordinates)
+	best.Coordinates = append(append([][2]float64{{from.X, from.Y}}, best.Coordinates...), [2]float64{to.X, to.Y})
 	if g.Timed {
-		p.Seconds = &seconds
+		best.Seconds = &bestSeconds
 	}
-	return p, nil
+	return &best, nil
 }

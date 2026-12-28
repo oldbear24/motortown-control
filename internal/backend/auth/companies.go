@@ -135,6 +135,11 @@ func CreateCompany(app core.App, owner *core.Record, name, timezone, currency st
 		if err := addMember(tx, company.Id, owner.Id, kit.Owner, true); err != nil {
 			return err
 		}
+		if demo {
+			if err := seedDemo(tx, company.Id, owner.Id); err != nil {
+				return err
+			}
+		}
 		return kit.Audit(tx, company.Id, owner.Id, "company.create", "companies", company.Id, "")
 	})
 	return company, err

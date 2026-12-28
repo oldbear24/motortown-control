@@ -31,6 +31,7 @@ func Register(se *core.ServeEvent) {
 	g.POST("/routes/preview", kit.Handle(func(e *core.RequestEvent) error { return preview(e, limit) }))
 	g.POST("/routes/save", kit.Handle(saveRoute))
 	g.POST("/route-graphs", kit.Handle(uploadGraph))
+	g.GET("/route-graphs/{id}/geometry", kit.Handle(geometry))
 }
 
 // RegisterHooks validates maps and graphs on every write. Transforms, residuals and
@@ -246,6 +247,21 @@ func saveRoute(e *core.RequestEvent) error {
 		return asClientError(err)
 	}
 	return e.JSON(http.StatusOK, map[string]string{"id": route.Id, "updated": route.GetString("updated")})
+}
+
+func geometry(e *core.RequestEvent) error {
+	r, err := e.App.FindRecordById("route_graphs", e.Request.PathValue("id"))
+	if err != nil {
+		return kit.ErrNotFound
+	}
+	if _, _, err := kit.Require(e, r.GetString("company")); err != nil {
+		return err
+	}
+	g, err := loadGraph(e.App, r)
+	if err != nil {
+		return err
+	}
+	return e.JSON(http.StatusOK, map[string]any{"id": r.Id, "timed": g.Timed, "lines": g.Lines()})
 }
 
 // uploadGraph stores a road graph the company owns or may use. The graph field is hidden

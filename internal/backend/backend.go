@@ -36,6 +36,9 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 	runner := jobs.New(app, cfg, discord)
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
+		// PocketBase would open its admin setup page in a browser and print a setup link.
+		// Administrators are created with "server superuser create" instead.
+		se.InstallerFunc = nil
 		if err := applySettings(se.App, cfg); err != nil {
 			return err
 		}

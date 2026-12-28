@@ -4,11 +4,13 @@ import (
 	"errors"
 	"math"
 	"testing"
+
+	"github.com/oldbear24/motortown-control/data/demo"
 )
 
-const square = `{"nodes":[{"id":"a","x":0,"y":0},{"id":"b","x":100,"y":0},{"id":"c","x":100,"y":100},{"id":"d","x":0,"y":100},{"id":"island","x":900,"y":900}],
+const square = `{"nodes":[{"id":"a","x":0,"y":0},{"id":"b","x":100,"y":0},{"id":"c","x":100,"y":100},{"id":"d","x":0,"y":100},{"id":"island","x":900,"y":900},{"id":"isle","x":950,"y":900}],
 "edges":[{"from":"a","to":"b","speedKmh":36,"twoWay":true},{"from":"b","to":"c","speedKmh":36},{"from":"c","to":"d","speedKmh":36},{"from":"d","to":"a","speedKmh":36},
-{"from":"a","to":"c","lengthM":150,"speedKmh":9}]}`
+{"from":"a","to":"c","lengthM":150,"speedKmh":9},{"from":"island","to":"isle","speedKmh":36,"twoWay":true}]}`
 
 func graph(t *testing.T, raw string) *Graph {
 	t.Helper()
@@ -23,19 +25,79 @@ func f(v float64) *float64 { return &v }
 
 func TestShortestPath(t *testing.T) {
 	g := graph(t, square)
-	p, err := g.ShortestPath(0, 2, false)
+	at := func(x, y float64) Snap { return g.Snap(x, y) }
+	p, err := g.ShortestPath(at(0, 0), at(100, 100), false)
 	if err != nil || p.LengthM != 150 {
 		t.Fatalf("shortest: %+v %v", p, err)
 	}
-	p, err = g.ShortestPath(0, 2, true)
+	p, err = g.ShortestPath(at(0, 0), at(100, 100), true)
 	if err != nil || p.LengthM != 200 || math.Abs(*p.Seconds-20) > 1e-9 {
 		t.Fatalf("fastest: %+v %v", p, err)
 	}
-	if p, err = g.ShortestPath(2, 1, false); err != nil || p.LengthM != 300 { // one-way: c-d-a-b
+	if p, err = g.ShortestPath(at(100, 100), at(100, 0), false); err != nil || p.LengthM != 300 { // one-way: c-d-a-b
 		t.Fatalf("directed: %+v %v", p, err)
 	}
-	if _, err = g.ShortestPath(0, 4, false); !errors.Is(err, ErrDisconnected) {
+	if _, err = g.ShortestPath(at(0, 0), at(900, 900), false); !errors.Is(err, ErrDisconnected) {
 		t.Fatalf("disconnected: %v", err)
+	}
+}
+
+func TestSnapsAlongRoads(t *testing.T) {
+	g := graph(t, square)
+	s := g.Snap(100, 40) // the middle of the one-way road from b to c
+	if s.DistM > 1e-9 {
+		t.Fatalf("%+v", s)
+	}
+	near := g.Snap(110, 60)
+	if math.Abs(near.DistM-10) > 1e-9 || near.X != 100 || near.Y != 60 {
+		t.Fatalf("%+v", near)
+	}
+	if p, err := g.ShortestPath(s, near, false); err != nil || math.Abs(p.LengthM-20) > 1e-9 || len(p.Coordinates) != 2 {
+		t.Fatalf("along the road: %+v %v", p, err)
+	}
+	// Against the one-way direction it is the long way round: 40 to c, c-d, d-a, a-b, 40.
+	if p, err := g.ShortestPath(near, s, false); err != nil || math.Abs(p.LengthM-380) > 1e-9 {
+		t.Fatalf("around: %+v %v", p, err)
+	}
+	two := g.Snap(70, 0) // a road in both directions
+	if p, err := g.ShortestPath(two, g.Snap(20, 0), false); err != nil || math.Abs(p.LengthM-50) > 1e-9 {
+		t.Fatalf("backwards on a two-way road: %+v %v", p, err)
+	}
+	if p, err := g.ShortestPath(two, two, false); err != nil || p.LengthM != 0 {
+		t.Fatalf("same place: %+v %v", p, err)
+	}
+}
+
+// A* must find the same lengths as an exhaustive search.
+func TestShortestPathMatchesBruteForce(t *testing.T) {
+	g := graph(t, string(demo.Roads))
+	n := len(g.Nodes)
+	d := make([][]float64, n)
+	for i := range d {
+		d[i] = make([]float64, n)
+		for j := range d[i] {
+			if i != j {
+				d[i][j] = math.Inf(1)
+			}
+		}
+		for _, l := range g.links[i] {
+			d[i][l.to] = math.Min(d[i][l.to], l.lengthM)
+		}
+	}
+	for k := range n {
+		for i := range n {
+			for j := range n {
+				d[i][j] = math.Min(d[i][j], d[i][k]+d[k][j])
+			}
+		}
+	}
+	for i := 0; i < n; i += 7 {
+		for j := 0; j < n; j += 5 {
+			p, err := g.ShortestPath(g.Snap(g.Nodes[i].X, g.Nodes[i].Y), g.Snap(g.Nodes[j].X, g.Nodes[j].Y), false)
+			if err != nil || math.Abs(p.LengthM-d[i][j]) > 1e-6 {
+				t.Fatalf("%s to %s: %v, want %v (%v)", g.Nodes[i].ID, g.Nodes[j].ID, p, d[i][j], err)
+			}
+		}
 	}
 }
 
