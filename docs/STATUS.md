@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-28. Specification: [`motor-town-claude-implementation-plan.md`](../motor-town-claude-implementation-plan.md).
+Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan.md`](../motor-town-claude-implementation-plan.md).
 
 ✅ done and tested · 🟡 built, a named check is open · ⛔ blocked · ⬜ not built
 
@@ -13,7 +13,7 @@ Last updated: 2026-12-28. Specification: [`motor-town-claude-implementation-plan
 | 2 – Map, fleet, routes | ✅ | Orientation of the in-game map (request 2) |
 | 3 – Trips, analytics | ✅ | |
 | 4 – Multiplayer | 🟡 | Shared map ✅; public multiplayer run open; live AI data ⛔; dedicated server connector ⬜ |
-| 5 – Release | 🟡 | Version 0.2.0 is not published yet; test on a clean Windows PC, Coolify run, one-hour load test |
+| 5 – Release | 🟡 | Version 0.2.0: image published, release is a draft; test on a clean Windows PC, Coolify run, one-hour load test |
 
 ## Requirement changes since the specification
 
@@ -60,7 +60,7 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |
-| Upgrade of a 0.1.0 database | Pass as an automated test |
+| Upgrade from 0.1.0 with data, using the published images | Pass in CI |
 | Sign-in with Discord | Pass against a simulated Discord. Not tried with a real Discord application |
 | Backup and restore | Pass as an automated test |
 | Load: 10 PCs, 20 dashboards | Pass for 40 s; numbers in [architecture.md](architecture.md) |

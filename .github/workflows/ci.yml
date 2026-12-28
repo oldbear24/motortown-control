@@ -173,3 +173,5 @@ jobs:
           docker run -d --name proxy --network coolify_default -p 18080:80 caddy:2-alpine caddy reverse-proxy --from :80 --to fleet:8090
           curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://localhost:18080/api/fleet/v1/config | grep -q '"allowRegistration":true'
           curl -fsSI http://localhost:18080/ | grep -i '^strict-transport-security'
+      - name: Upgrade from 0.1.0 with data
+        run: python3 scripts/upgrade-test.py 0.2.0 # published images
