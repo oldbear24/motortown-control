@@ -1,0 +1,28 @@
+# build output
+/bin/
+/dist/
+/web/dist/
+/web/node_modules/
+/web/test-results/
+/web/playwright-report/
+*.exe
+*.test
+*.out
+
+# runtime data - never commit
+pb_data/
+/data/maps/*
+!/data/maps/README.md
+*.db
+*.db-shm
+*.db-wal
+/backups/
+
+# captures may contain personal data; only synthetic fixtures are committed
+/captures/
+*.capture.jsonl
+
+# secrets
+.env
+.env.*
+!.env.example
