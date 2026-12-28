@@ -1,0 +1,223 @@
+package decoder_test
+
+import (
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/oldbear24/motortown-control/internal/agent/decoder"
+	"github.com/oldbear24/motortown-control/internal/agent/decoder/fixture"
+)
+
+func truck(minor uint8) fixture.Fields {
+	return fixture.Fields{
+		Minor: minor, TimestampUs: 5_000_000, Frame: 77, VehicleID: -1, ClassHash: 0xCAFEBABE,
+		PositionCm: [3]float32{12345.5, -6789.25, 150}, RotationXYZW: [4]float32{0, 0, 0, 1},
+		RPM: 1850, MaxRPM: 2600, Gear: 7, ForwardGears: 12, SpeedKmh: 72.5, Throttle: 0.5, Brake: 0.25,
+		Steering: -0.125, Handbrake: 1, Flags: decoder.FlagInVehicle, FuelRatio: 0.75,
+		Flags2: decoder.Flag2TrailerAttached, FuelType: 2, CoolantTempC: 91.5, EngineDamage: 0.0625,
+		FuelAmount: 300, FuelCapacity: 400, OdometerKm: 98765.4321, SpeedLimitKmh: 80, DestinationM: 1500.5,
+		GrossKg: 18000, CargoKg: 9000, Money: 9_007_199_254_740_993, Name: "Testovací tahač", Key: "FixtureTruck",
+		CombinationKg: 40500.5, TrailersCargoKg: 12000.25, TrailerCount: 2,
+	}
+}
+
+func TestDecodeKnownValues(t *testing.T) {
+	sizes := []int{153, 849, 858}
+	for minor := uint8(0); minor <= 2; minor++ {
+		data := fixture.Encode(truck(minor))
+		if len(data) != sizes[minor] {
+			t.Fatalf("v1.%d: length %d, want %d", minor, len(data), sizes[minor])
+		}
+		p, err := decoder.Decode(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p.TimestampUs != 5_000_000 || p.FrameNumber != 77 || p.VehicleID != -1 || p.ClassHash != 0xCAFEBABE ||
+			p.PositionCm != [3]float32{12345.5, -6789.25, 150} || p.RotationXYZW != [4]float32{0, 0, 0, 1} ||
+			p.EngineRPM != 1850 || p.EngineMaxRPM != 2600 || p.Gear != 7 || p.MaxForwardGear != 12 ||
+			p.SpeedKmh != 72.5 || p.Throttle != 0.5 || p.Brake != 0.25 || p.Steering != -0.125 ||
+			!p.Handbrake || !p.InVehicle() || p.Paused() || p.FuelRatio != 0.75 {
+			t.Fatalf("v1.%d: wrong v1.0 block: %+v", minor, p)
+		}
+		if (p.V11 != nil) != (minor >= 1) || (p.V12 != nil) != (minor >= 2) {
+			t.Fatalf("v1.%d: wrong blocks present", minor)
+		}
+		if b := p.V11; b != nil {
+			want := decoder.BlockV11{Flags2: decoder.Flag2TrailerAttached, FuelType: 2, CoolantTempC: 91.5,
+				EngineDamage: 0.0625, FuelAmount: 300, FuelCapacity: 400, OdometerKm: 98765.4321,
+				RoadSpeedLimitKmh: 80, DestinationDistanceM: 1500.5, GrossWeightKg: 18000, CargoWeightKg: 9000,
+				Money: 9_007_199_254_740_993, VehicleName: "Testovací tahač", VehicleKey: "FixtureTruck"}
+			if *b != want {
+				t.Fatalf("v1.%d: got %+v, want %+v", minor, *b, want)
+			}
+		}
+		if b := p.V12; b != nil && *b != (decoder.BlockV12{CombinationGrossWeightKg: 40500.5, TrailersCargoWeightKg: 12000.25, TrailerCount: 2}) {
+			t.Fatalf("wrong v1.2 block: %+v", *b)
+		}
+	}
+}
+
+func TestDecodeRejects(t *testing.T) {
+	good := fixture.Encode(truck(2))
+	mutate := func(f func([]byte) []byte) []byte { return f(append([]byte(nil), good...)) }
+	nan := math.Float32bits(float32(math.NaN()))
+	cases := map[string]struct {
+		data []byte
+		want error
+	}{
+		"empty":        {nil, decoder.ErrTooShort},
+		"short header": {good[:7], decoder.ErrTooShort},
+		"header only":  {good[:8], decoder.ErrLength},
+		"truncated":    {good[:len(good)-1], decoder.ErrLength},
+		"trailing":     {append(append([]byte(nil), good...), 0), decoder.ErrLength},
+		"oversized":    {make([]byte, decoder.MaxDatagram+1), decoder.ErrTooLong},
+		"magic":        {mutate(func(b []byte) []byte { b[0] = 'X'; return b }), decoder.ErrMagic},
+		"forza":        {make([]byte, 311), decoder.ErrForza},
+		"major 2":      {mutate(func(b []byte) []byte { b[4] = 2; return b }), decoder.ErrMajor},
+		"payload lie":  {mutate(func(b []byte) []byte { b[6] = 10; b[7] = 0; return b[:18] }), decoder.ErrLength},
+		"NaN speed": {mutate(func(b []byte) []byte {
+			b[124], b[125], b[126], b[127] = byte(nan), byte(nan>>8), byte(nan>>16), byte(nan>>24)
+			return b
+		}), decoder.ErrNonFinite},
+	}
+	for name, c := range cases {
+		if _, err := decoder.Decode(c.data); !errors.Is(err, c.want) {
+			t.Errorf("%s: got %v, want %v", name, err, c.want)
+		}
+	}
+	bad := truck(2)
+	bad.SpeedKmh = -5
+	if _, err := decoder.Decode(fixture.Encode(bad)); !errors.Is(err, decoder.ErrImplausible) {
+		t.Errorf("negative speed: %v", err)
+	}
+}
+
+// A newer minor version appends fields; known fields must still be read.
+func TestDecodeFutureMinor(t *testing.T) {
+	data := append(fixture.Encode(truck(2)), 1, 2, 3, 4)
+	data[5] = 9
+	size := len(data) - decoder.HeaderSize
+	data[6], data[7] = byte(size), byte(size>>8)
+	p, err := decoder.Decode(data)
+	if err != nil || p.Version() != "1.9" || p.V12 == nil || p.V12.TrailerCount != 2 {
+		t.Fatalf("got %+v, %v", p, err)
+	}
+}
+
+func FuzzDecode(f *testing.F) {
+	for minor := uint8(0); minor <= 2; minor++ {
+		f.Add(fixture.Encode(truck(minor)))
+	}
+	f.Add([]byte("MTTM"))
+	f.Add(make([]byte, 311))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		p, err := decoder.Decode(data)
+		if (p == nil) == (err == nil) {
+			t.Fatal("exactly one of packet and error must be set")
+		}
+		if p != nil && (math.IsNaN(float64(p.SpeedKmh)) || p.SpeedKmh < 0) {
+			t.Fatal("invalid speed passed validation")
+		}
+	})
+}
+
+// TestOfficialSamples compares the decoder with the samples installed with the game.
+// They are not redistributable, so the test is skipped when the game is not present.
+// Set MOTORTOWN_DOCS to the Documentation/Telemetry directory to override the lookup.
+func TestOfficialSamples(t *testing.T) {
+	dir := os.Getenv("MOTORTOWN_DOCS")
+	for _, candidate := range []string{
+		`D:\SteamLibrary\steamapps\common\Motor Town\Documentation\Telemetry`,
+		`C:\Program Files (x86)\Steam\steamapps\common\Motor Town\Documentation\Telemetry`,
+	} {
+		if _, err := os.Stat(candidate); dir == "" && err == nil {
+			dir = candidate
+		}
+	}
+	if dir == "" {
+		t.Skip("Motor Town is not installed; official samples unavailable")
+	}
+	for _, name := range []string{"NativeV1", "NativeV11", "NativeV12"} {
+		rawHex, err := os.ReadFile(filepath.Join(dir, "Examples", name+"Sample.hex"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := hex.DecodeString(strings.Join(strings.Fields(string(rawHex)), ""))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rawWant, err := os.ReadFile(filepath.Join(dir, "Examples", name+"Expected.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var want map[string]any
+		if err := json.Unmarshal(rawWant, &want); err != nil {
+			t.Fatal(err)
+		}
+		p, err := decoder.Decode(data)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		num := func(key string, got float64) {
+			t.Helper()
+			if w, ok := want[key].(float64); !ok || math.Abs(w-got) > 1e-6 {
+				t.Errorf("%s %s: got %v, want %v", name, key, got, want[key])
+			}
+		}
+		if p.Version() != want["protocol"] {
+			t.Errorf("%s: version %s, want %v", name, p.Version(), want["protocol"])
+		}
+		for i, w := range want["position_cm"].([]any) {
+			if float64(p.PositionCm[i]) != w.(float64) {
+				t.Errorf("%s position %d: got %v, want %v", name, i, p.PositionCm[i], w)
+			}
+		}
+		for i, w := range want["rotation_xyzw"].([]any) {
+			if float64(p.RotationXYZW[i]) != w.(float64) {
+				t.Errorf("%s rotation %d: got %v, want %v", name, i, p.RotationXYZW[i], w)
+			}
+		}
+		num("frame_number", float64(p.FrameNumber))
+		num("vehicle_class_hash", float64(p.ClassHash))
+		num("engine_rpm", float64(p.EngineRPM))
+		num("engine_max_rpm", float64(p.EngineMaxRPM))
+		num("current_gear", float64(p.Gear))
+		num("max_forward_gear", float64(p.MaxForwardGear))
+		num("speed_kmh", float64(p.SpeedKmh))
+		num("throttle", float64(p.Throttle))
+		num("brake", float64(p.Brake))
+		num("steering", float64(p.Steering))
+		num("flags", float64(p.Flags))
+		num("fuel_ratio", float64(p.FuelRatio))
+		if b := p.V11; b != nil {
+			num("flags2", float64(b.Flags2))
+			num("fuel_type", float64(b.FuelType))
+			num("coolant_temp_c", float64(b.CoolantTempC))
+			num("engine_damage", float64(b.EngineDamage))
+			num("fuel_amount", float64(b.FuelAmount))
+			num("fuel_capacity", float64(b.FuelCapacity))
+			num("odometer_km", b.OdometerKm)
+			num("road_speed_limit_kmh", float64(b.RoadSpeedLimitKmh))
+			num("destination_distance_m", float64(b.DestinationDistanceM))
+			num("gross_weight_kg", float64(b.GrossWeightKg))
+			num("cargo_weight_kg", float64(b.CargoWeightKg))
+			if b.VehicleName != want["vehicle_name_en"] || b.VehicleKey != want["vehicle_key"] {
+				t.Errorf("%s: vehicle %q %q", name, b.VehicleName, b.VehicleKey)
+			}
+			if money, _ := json.Marshal(b.Money); string(money) != want["money"] {
+				t.Errorf("%s money: got %s, want %v", name, money, want["money"])
+			}
+		}
+		if b := p.V12; b != nil {
+			num("combination_gross_weight_kg", float64(b.CombinationGrossWeightKg))
+			num("trailers_cargo_weight_kg", float64(b.TrailersCargoWeightKg))
+			num("trailer_count", float64(b.TrailerCount))
+		}
+	}
+}
