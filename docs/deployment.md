@@ -2,8 +2,8 @@
 
 ## Compose
 
-Follow the README. The Compose file builds the image from the public repository when no published image exists. To build from
-a local copy instead: `FLEET_SOURCE=.. docker compose up -d --build` inside `deploy/`. All settings are explained in
+Follow the README. The image is `ghcr.io/oldbear24/motortown-control`; set `FLEET_VERSION=0.1.0` in `.env` to stay on one version
+instead of `latest`. To build from a local copy instead: `FLEET_SOURCE=.. docker compose up -d --build` inside `deploy/`. All settings are explained in
 [.env.example](../.env.example).
 
 Data is in the volume `motortown-fleet_data`, mounted at `/app/pb_data`. The process runs as user 65532. If you use a
@@ -70,6 +70,5 @@ trips. The old volume stays untouched until you delete it. An automated test per
 
 ## Updates
 
-Read the changelog, make a backup, then `docker compose build --pull --no-cache && docker compose up -d`, or `docker compose
-pull` once images are published. Migrations run at startup. To go back, restore the backup with the old version. Never run two
+Read the changelog, make a backup, then run `docker compose pull && docker compose up -d`. Migrations run at startup. To go back, restore the backup with the old version. Never run two
 servers on the same data.

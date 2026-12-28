@@ -26,7 +26,7 @@ echo "APP_ALLOW_REGISTRATION=true" > .env
 docker compose up -d
 ```
 
-The first start builds the image and takes a few minutes. Then:
+Docker downloads the ready-made image for PC (amd64) and ARM (arm64) servers. Then:
 
 1. Open <http://localhost:8090>, create your account and your organization.
 2. Set `APP_ALLOW_REGISTRATION=false` in `.env` and run `docker compose up -d` again. People you invite can still register.
