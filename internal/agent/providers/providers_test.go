@@ -48,6 +48,38 @@ func TestNormalizeByVersion(t *testing.T) {
 	}
 }
 
+func TestNormalizeDetails(t *testing.T) {
+	f := base()
+	f.Turn, f.Mission, f.Weather, f.Destination, f.TorqueNm, f.PowerKw, f.BoostBar, f.FuelRateLph, f.Hour, f.AirC = 1, 3, 1, 2, 800.4, 210.26, 1.234, 40.04, 13.5, 21
+	f.CruiseKmh, f.LimiterKmh, f.AccelCmS2 = 80, 90, [3]float32{150, 0, 0}
+	f.Wheels = []fixture.Wheel{{TireC: 81.6, BrakeC: 200, Damage: 0.1, ForwardM: 4, RightM: -1, Surface: 5, Contact: 1}, {Surface: 0}}
+	s := Normalize(packet(t, f), protocol.SourceNativeUDP, false)
+	if s.TurnSignal != "left" || s.Mission != "delivery" || s.Weather != "rain" || s.Destination != "cargo" || *s.TorqueNm != 800 || *s.PowerKw != 210.3 ||
+		*s.BoostBar != 1.23 || *s.FuelRateLph != 40 || *s.TimeOfDayH != 13.5 || *s.AccelMs2 != 1.5 || s.Race != nil {
+		t.Fatalf("%+v", s)
+	}
+	if s.CruiseKmh != nil || s.LimiterKmh != nil {
+		t.Fatal("targets are shown only while the function is active")
+	}
+	if len(s.Wheels) != 2 || s.Wheels[0].TireTempC != 82 || s.Wheels[0].Surface != "asphalt" || s.Wheels[1].Surface != "" {
+		t.Fatalf("%+v", s.Wheels)
+	}
+	if err := func() error { s.Sequence, s.CapturedAt = 1, time.Now(); return s.Validate() }(); err != nil {
+		t.Fatal(err)
+	}
+	f.Flags |= decoder.FlagCruise
+	f.Flags2 = decoder.Flag2LimiterActive
+	f.RaceSource, f.Race, f.Lap, f.Mission = 1, [4]float32{60, 20, 0, 0}, 1, 200
+	s = Normalize(packet(t, f), protocol.SourceNativeUDP, false)
+	if *s.CruiseKmh != 80 || *s.LimiterKmh != 90 || s.Race.Kind != "event" || s.Race.LastLapS != nil || *s.Race.Lap != 1 || s.Race.Position != nil || s.Mission != "unknown" {
+		t.Fatalf("%+v %+v", s, s.Race)
+	}
+	f.Minor = 0
+	if s = Normalize(packet(t, f), protocol.SourceNativeUDP, false); s.Wheels != nil || s.Weather != "" || s.TorqueNm != nil || s.Steering != nil {
+		t.Fatalf("v1.0 has no details: %+v", s)
+	}
+}
+
 func TestNormalizeSpecialVehicles(t *testing.T) {
 	f := base()
 	f.FuelType = decoder.FuelElectric

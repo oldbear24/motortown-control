@@ -57,7 +57,7 @@ func (s *Service) config(e *core.RequestEvent) error {
 		"version": s.version, "schemaVersion": protocol.SchemaVersion, "allowRegistration": s.cfg.AllowRegistration,
 		"agentDownload": err == nil, // the container image includes the matching agent
 		"discord":       s.cfg.DiscordClientID != "", "discordSignup": s.cfg.DiscordSignup,
-		"setupNeeded": s.setup.needed(e.App),
+		"setupNeeded": s.setup.needed(e.App), "maxAgeHours": s.cfg.TrackRetention.Hours(), // of uploaded drives
 	})
 }
 

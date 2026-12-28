@@ -1,4 +1,4 @@
-package trips
+package drive
 
 import (
 	"math"
@@ -10,19 +10,19 @@ import (
 
 func TestRoadPieces(t *testing.T) {
 	pts := drive(1, 11, t0, 50_000, 90) // 250 m along X, far away from the origin
-	pieces := roadPieces(pts)
+	pieces := RoadPieces(pts)
 	if len(pieces) < 24 || len(pieces) > 27 {
 		t.Fatalf("%d pieces for 250 m", len(pieces))
 	}
 	cells := map[[2]int]bool{}
 	for _, p := range pieces {
-		if l := math.Hypot(p.x-p.px, p.y-p.py); l > roadStepM+0.2 {
+		if l := math.Hypot(p.X-p.PX, p.Y-p.PY); l > roadStepM+0.2 {
 			t.Fatalf("a piece is %.1f m long", l)
 		}
-		if cells[[2]int{p.cx, p.cy}] {
+		if cells[[2]int{p.CX, p.CY}] {
 			t.Fatal("a cell was used twice")
 		}
-		cells[[2]int{p.cx, p.cy}] = true
+		cells[[2]int{p.CX, p.CY}] = true
 	}
 }
 
@@ -37,7 +37,7 @@ func TestRoadPiecesNeverInventRoads(t *testing.T) {
 	} {
 		pts := drive(1, 2, t0, 0, 72)
 		change(pts)
-		if got := roadPieces(pts); len(got) != 0 {
+		if got := RoadPieces(pts); len(got) != 0 {
 			t.Errorf("%s: %d pieces", name, len(got))
 		}
 	}

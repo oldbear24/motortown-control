@@ -679,3 +679,76 @@ func TestUpgradeDrawsExistingDrives(t *testing.T) {
 		t.Fatalf("the trip changed: %s", r.Raw)
 	}
 }
+
+// The Windows app records without a connection and uploads weeks later, in several parts.
+func TestLateUploadOfOfflineDrives(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner := e.User("owner")
+	company := e.Company(owner, "Org", false)
+	agent := e.Pair(company, owner)
+	now := time.Now().UTC()
+	then := now.Add(-20 * 24 * time.Hour)
+	send := func(b *protocol.Batch) testutil.Response {
+		return e.Must(200, "POST", api+"/agents/telemetry", agent.Token, b)
+	}
+	send(testutil.Batch("session-0009", 9, 1, 5, now, protocol.SourceNativeUDP)) // the current drive comes first
+	if r := send(testutil.Batch("session-0001", 1, 1, 60, then, protocol.SourceNativeUDP)); r.JSON["accepted"] != 60.0 {
+		t.Fatalf("%s", r.Raw)
+	}
+	live, _ := e.App.FindFirstRecordByData("live_vehicle_states", "agent", agent.ID)
+	if live.GetInt("ordinal") != 9 {
+		t.Fatal("an old drive replaced the live state")
+	}
+	e.Jobs.Rollup(now)
+	e.Jobs.Rollup(now.Add(20 * time.Minute)) // the connection was lost, the session timed out
+	if err := e.Jobs.Purge(now.Add(30 * time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	rest := testutil.Batch("session-0001", 1, 61, 60, then.Add(60*time.Second), protocol.SourceNativeUDP)
+	rest.SessionEnded = true
+	if r := send(rest); r.JSON["accepted"] != 60.0 {
+		t.Fatalf("the second part was lost: %s", r.Raw)
+	}
+	e.Jobs.Rollup(now)
+	trip, err := e.App.FindFirstRecordByFilter("trips", "company = {:c} && endedAt < {:t}", dbx.Params{"c": company, "t": now.Add(-24 * time.Hour).Format("2006-01-02 15:04:05.000Z")})
+	if err != nil || jsonNumber(t, trip, "distanceM") != 2380 || trip.GetString("state") != "completed" {
+		t.Fatalf("%v", err)
+	}
+	if r := send(testutil.Batch("session-0002", 2, 1, 3, now.Add(-31*24*time.Hour), protocol.SourceNativeUDP)); r.JSON["rejected"] != 3.0 {
+		t.Fatalf("too old drives must be refused: %s", r.Raw)
+	}
+}
+
+func TestTeamViewOfTheApp(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner, friend, stranger := e.User("owner"), e.User("friend"), e.User("stranger")
+	company := e.Company(owner, "Org", false)
+	e.Join(company, owner, friend, "viewer")
+	mine, theirs := e.Pair(company, owner), e.Pair(company, friend)
+	foreign := e.Pair(e.Company(stranger, "Other", false), stranger)
+	b := testutil.Batch("session-0001", 1, 1, 30, time.Now(), protocol.SourceNativeUDP)
+	b.SchemaVersion = 1 // an agent of version 0.1.0
+	e.Must(200, "POST", api+"/agents/telemetry", theirs.Token, b)
+	e.Jobs.Rollup(time.Now().UTC())
+	r := e.Must(200, "GET", api+"/agents/team", mine.Token, nil)
+	members := r.JSON["members"].([]any)
+	if len(members) != 1 || members[0].(map[string]any)["name"] != "friend" || members[0].(map[string]any)["own"] != false || r.JSON["company"] != "Org" ||
+		strings.Contains(r.Raw, "@example.test") {
+		t.Fatalf("%s", r.Raw)
+	}
+	if r := e.Must(200, "GET", api+"/agents/driven", mine.Token, nil); len(r.JSON["lines"].([]any)) < 200 {
+		t.Fatalf("%s", r.Raw)
+	}
+	if r := e.Must(200, "GET", api+"/agents/team", foreign.Token, nil); len(r.JSON["members"].([]any)) != 0 {
+		t.Fatalf("another organization is visible: %s", r.Raw)
+	}
+	if r := e.Must(200, "GET", api+"/agents/driven", foreign.Token, nil); len(r.JSON["lines"].([]any)) != 0 {
+		t.Fatal("roads of another organization are visible")
+	}
+	for _, path := range []string{"/agents/team", "/agents/driven"} {
+		e.Must(401, "GET", api+path, "", nil)
+		e.Must(401, "GET", api+path, owner.Token, nil)
+	}
+}

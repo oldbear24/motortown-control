@@ -40,11 +40,18 @@ var (
 const (
 	FlagPaused    = 1 << 0
 	FlagInVehicle = 1 << 1
+	FlagHeadlight = 1 << 3
+	FlagCruise    = 1 << 6
 )
 
 // Flags2 bits of the v1.1 block.
 const (
+	Flag2Autopilot       = 1 << 0
 	Flag2AIDriving       = 1 << 1
+	Flag2Ignition        = 1 << 3
+	Flag2HighBeam        = 1 << 7
+	Flag2ParkingBrake    = 1 << 10
+	Flag2LimiterActive   = 1 << 12
 	Flag2Overheated      = 1 << 2
 	Flag2TrailerAttached = 1 << 13
 )
@@ -72,7 +79,11 @@ type Packet struct {
 	SpeedKmh       float32
 	Throttle       float32
 	Brake          float32
+	Clutch         float32
 	Steering       float32
+	VelocityCmS    [3]float32 // forward, right, up
+	AngularRadS    [3]float32
+	AccelCmS2      [3]float32 // forward, right, up
 	Handbrake      bool
 	Flags          uint32
 	FuelRatio      float32
@@ -98,7 +109,37 @@ type BlockV11 struct {
 	Money                int64
 	VehicleName          string
 	VehicleKey           string
+
+	AutopilotMode, TurnSignal, TransmissionType, MissionType, Weather, DestinationKind uint8
+	RaceSource, ReverseGears                                                           uint8
+
+	EngineTorqueNm, EnginePowerKw, BoostBar, GearRatio float32
+	CruiseTargetKmh, LimiterTargetKmh, AutopilotMaxKmh float32
+	FuelRateLph, FuelEconomyKpl, EVPowerRatio          float32
+
+	RaceElapsedS, LapTimeS, LastLapS, BestLapS float32
+	LapNumber, TotalLaps                       uint16
+	RacePosition, NumRacers                    uint8
+	SectionIndex, SectionCount                 int16
+
+	TimeOfDayH, AirTempC, RainStrength float32
+	WheelCount                         uint8
+	Wheels                             []Wheel // at most 10
 }
+
+// Wheel is one wheel record. Its position tells the axle and side.
+type Wheel struct {
+	AngularRadS, SlipRatio, SlipAngleDeg, SuspensionM, SuspensionRatio float32
+	TireTempC, BrakeTempC, LoadN, Damage, ForwardM, RightM             float32
+	Surface                                                            uint8
+	Contact                                                            bool
+}
+
+const (
+	wheelOffset = 293
+	wheelSize   = 46
+	wheelSlots  = 10
+)
 
 // BlockV12 holds the connected-trailer fields.
 type BlockV12 struct {
@@ -123,6 +164,7 @@ type reader struct {
 	bad bool
 }
 
+func (r *reader) u16(o int) uint16 { return binary.LittleEndian.Uint16(r.b[o:]) }
 func (r *reader) u32(o int) uint32 { return binary.LittleEndian.Uint32(r.b[o:]) }
 func (r *reader) i32(o int) int32  { return int32(r.u32(o)) }
 func (r *reader) i64(o int) int64  { return int64(binary.LittleEndian.Uint64(r.b[o:])) }
@@ -178,7 +220,7 @@ func Decode(data []byte) (*Packet, error) {
 		Major: data[4], Minor: data[5],
 		TimestampUs: r.i64(8), FrameNumber: r.u32(16), VehicleID: r.i64(20), ClassHash: r.u32(28),
 		EngineRPM: r.f32(108), EngineMaxRPM: r.f32(112), Gear: r.i32(116), MaxForwardGear: r.i32(120),
-		SpeedKmh: r.f32(124), Throttle: r.f32(128), Brake: r.f32(132), Steering: r.f32(140),
+		SpeedKmh: r.f32(124), Throttle: r.f32(128), Brake: r.f32(132), Clutch: r.f32(136), Steering: r.f32(140),
 		Handbrake: data[144] != 0, Flags: r.u32(145), FuelRatio: r.f32(149),
 	}
 	for i := range p.PositionCm {
@@ -187,12 +229,10 @@ func Decode(data []byte) (*Packet, error) {
 	for i := range p.RotationXYZW {
 		p.RotationXYZW[i] = r.f32(44 + 4*i)
 	}
-	// Fields that are validated although they are not used: velocities, angular
-	// velocity, acceleration (60..107) and clutch (136).
-	for o := 60; o < 108; o += 4 {
-		r.f32(o)
+	for i := range 3 {
+		r.f32(60 + 4*i) // world velocity, validated but not used
+		p.VelocityCmS[i], p.AngularRadS[i], p.AccelCmS2[i] = r.f32(72+4*i), r.f32(84+4*i), r.f32(96+4*i)
 	}
-	r.f32(136)
 
 	if payload >= PayloadV11 {
 		p.V11 = &BlockV11{
@@ -201,6 +241,24 @@ func Decode(data []byte) (*Packet, error) {
 			RoadSpeedLimitKmh: r.f32(230), DestinationDistanceM: r.f32(234),
 			GrossWeightKg: r.f32(238), CargoWeightKg: r.f32(242), Money: r.i64(284),
 			VehicleName: r.text(753, 64), VehicleKey: r.text(817, 32),
+
+			AutopilotMode: data[157], TurnSignal: data[158], TransmissionType: data[159], MissionType: data[161], Weather: data[162],
+			DestinationKind: data[163], RaceSource: data[164], ReverseGears: data[165],
+			EngineTorqueNm: r.f32(170), EnginePowerKw: r.f32(174), BoostBar: r.f32(178), GearRatio: r.f32(186),
+			CruiseTargetKmh: r.f32(190), LimiterTargetKmh: r.f32(194), AutopilotMaxKmh: r.f32(198),
+			FuelRateLph: r.f32(210), FuelEconomyKpl: r.f32(214), EVPowerRatio: r.f32(218),
+			RaceElapsedS: r.f32(246), LapTimeS: r.f32(250), LastLapS: r.f32(254), BestLapS: r.f32(258),
+			LapNumber: r.u16(262), TotalLaps: r.u16(264), RacePosition: data[266], NumRacers: data[267],
+			SectionIndex: int16(r.u16(268)), SectionCount: int16(r.u16(270)),
+			TimeOfDayH: r.f32(272), AirTempC: r.f32(276), RainStrength: r.f32(280), WheelCount: data[292],
+		}
+		for i := range min(int(data[292]), wheelSlots) {
+			o := wheelOffset + i*wheelSize
+			p.V11.Wheels = append(p.V11.Wheels, Wheel{
+				AngularRadS: r.f32(o), SlipRatio: r.f32(o + 4), SlipAngleDeg: r.f32(o + 8), SuspensionM: r.f32(o + 12),
+				SuspensionRatio: r.f32(o + 16), TireTempC: r.f32(o + 20), BrakeTempC: r.f32(o + 24), LoadN: r.f32(o + 28),
+				Damage: r.f32(o + 32), ForwardM: r.f32(o + 36), RightM: r.f32(o + 40), Surface: data[o+44], Contact: data[o+45] != 0,
+			})
 		}
 	}
 	if payload >= PayloadV12 {

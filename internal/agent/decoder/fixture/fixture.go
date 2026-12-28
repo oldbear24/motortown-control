@@ -44,9 +44,26 @@ type Fields struct {
 	Money         int64
 	Name, Key     string
 
+	Autopilot, Turn, Transmission, Mission, Weather, Destination, RaceSource uint8
+	TorqueNm, PowerKw, BoostBar, GearRatio                                   float32
+	CruiseKmh, LimiterKmh, AutopilotMaxKmh                                   float32
+	FuelRateLph, EconomyKpl, EVPower                                         float32
+	Race                                                                     [4]float32 // elapsed, lap, last, best
+	Lap, Laps                                                                uint16
+	Position, Racers                                                         uint8
+	Hour, AirC, Rain                                                         float32
+	Wheels                                                                   []Wheel
+	AccelCmS2                                                                [3]float32
+
 	CombinationKg   float32
 	TrailersCargoKg float32
 	TrailerCount    uint8
+}
+
+// Wheel is one wheel record in wire order.
+type Wheel struct {
+	Angular, SlipRatio, SlipAngle, SuspensionM, SuspensionRatio, TireC, BrakeC, LoadN, Damage, ForwardM, RightM float32
+	Surface, Contact                                                                                            uint8
 }
 
 type writer struct{ b []byte }
@@ -84,7 +101,7 @@ func Encode(f Fields) []byte {
 	w.f(f.VelocityCmS[:]...) // world
 	w.f(f.VelocityCmS[:]...) // local
 	w.f(0, 0, 0)             // angular velocity
-	w.f(0, 0, 0)             // acceleration
+	w.f(f.AccelCmS2[:]...)   // acceleration
 	w.f(f.RPM, f.MaxRPM)
 	w.u32(uint32(f.Gear))
 	w.u32(uint32(f.ForwardGears))
@@ -98,22 +115,27 @@ func Encode(f Fields) []byte {
 
 	// v1.1
 	w.u32(f.Flags2)
-	w.u8(0, 0, 0, f.FuelType, 0, 0, 0, 0, 1) // modes ... reverse gear count
-	w.f(f.CoolantTempC, 0, 0, 0, f.EngineDamage, 0)
-	w.f(0, 0, 0) // cruise, limiter, autopilot cap
-	w.f(f.FuelAmount, f.FuelCapacity, 0, 0, 0)
+	w.u8(f.Autopilot, f.Turn, f.Transmission, f.FuelType, f.Mission, f.Weather, f.Destination, f.RaceSource, 1) // one reverse gear
+	w.f(f.CoolantTempC, f.TorqueNm, f.PowerKw, f.BoostBar, f.EngineDamage, f.GearRatio)
+	w.f(f.CruiseKmh, f.LimiterKmh, f.AutopilotMaxKmh)
+	w.f(f.FuelAmount, f.FuelCapacity, f.FuelRateLph, f.EconomyKpl, f.EVPower)
 	w.u64(math.Float64bits(f.OdometerKm))
 	w.f(f.SpeedLimitKmh, f.DestinationM, f.GrossKg, f.CargoKg)
-	w.f(0, 0, 0, 0)       // race times
-	w.u16(0)              // lap
-	w.u16(0)              // laps
-	w.u8(0, 0)            // position, racers
+	w.f(f.Race[:]...)
+	w.u16(f.Lap)
+	w.u16(f.Laps)
+	w.u8(f.Position, f.Racers)
 	w.u16(math.MaxUint16) // section index -1
 	w.u16(0)              // sections
-	w.f(12, 20, 0)        // time of day, air temperature, rain
+	w.f(f.Hour, f.AirC, f.Rain)
 	w.u64(uint64(f.Money))
-	w.u8(0)     // wheels
-	w.zero(460) // wheel slots
+	w.u8(uint8(len(f.Wheels)))
+	used := min(len(f.Wheels), 10)
+	for _, x := range f.Wheels[:used] {
+		w.f(x.Angular, x.SlipRatio, x.SlipAngle, x.SuspensionM, x.SuspensionRatio, x.TireC, x.BrakeC, x.LoadN, x.Damage, x.ForwardM, x.RightM)
+		w.u8(x.Surface, x.Contact)
+	}
+	w.zero((10 - used) * 46)
 	w.text(f.Name, 64)
 	w.text(f.Key, 32)
 	if f.Minor == 1 {

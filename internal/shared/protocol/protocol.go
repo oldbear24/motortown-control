@@ -14,7 +14,12 @@ import (
 )
 
 // SchemaVersion is independent of the application version and the game protocol version.
-const SchemaVersion = 1
+// Version 2 added the detailed engine, environment, race and wheel values. The server
+// accepts all versions from MinSchemaVersion on.
+const (
+	SchemaVersion    = 2
+	MinSchemaVersion = 1
+)
 
 // Hard limits enforced by both sides.
 const (
@@ -80,12 +85,63 @@ type Sample struct {
 	EngineOverheated     *bool    `json:"engineOverheated"`
 	MoneyBalance         *int64   `json:"moneyBalance"`
 
+	// Schema 2. These values are left out when they are unknown or do not apply.
+	Steering        *float64 `json:"steering,omitempty"` // -1 left to 1 right
+	Clutch          *float64 `json:"clutch,omitempty"`
+	Handbrake       *bool    `json:"handbrake,omitempty"`
+	AccelMs2        *float64 `json:"accelMs2,omitempty"` // forward
+	TorqueNm        *float64 `json:"torqueNm,omitempty"`
+	PowerKw         *float64 `json:"powerKw,omitempty"`
+	BoostBar        *float64 `json:"boostBar,omitempty"`
+	FuelRateLph     *float64 `json:"fuelRateLph,omitempty"` // kWh per hour for electric vehicles
+	MotorPowerRatio *float64 `json:"motorPowerRatio,omitempty"`
+	CruiseKmh       *float64 `json:"cruiseKmh,omitempty"`  // only while cruise control is active
+	LimiterKmh      *float64 `json:"limiterKmh,omitempty"` // only while the limiter is active
+	Ignition        *bool    `json:"ignition,omitempty"`
+	Headlight       *bool    `json:"headlight,omitempty"`
+	HighBeam        *bool    `json:"highBeam,omitempty"`
+	TurnSignal      string   `json:"turnSignal,omitempty"`
+	Mission         string   `json:"mission,omitempty"`
+	Destination     string   `json:"destination,omitempty"`
+	Weather         string   `json:"weather,omitempty"`
+	RainStrength    *float64 `json:"rainStrength,omitempty"`
+	AirTempC        *float64 `json:"airTempC,omitempty"`
+	TimeOfDayH      *float64 `json:"timeOfDayH,omitempty"`
+	Race            *Race    `json:"race,omitempty"`
+	Wheels          []Wheel  `json:"wheels,omitempty"`
+
 	IsDriving bool  `json:"isDriving"`
 	Paused    *bool `json:"paused"`
 	// AIDriving means autopilot is driving the player's own vehicle. It says nothing
 	// about company AI drivers.
 	AIDriving *bool `json:"aiDriving"`
 }
+
+// Wheel is the state of one wheel. ForwardM and RightM tell its axle and side.
+type Wheel struct {
+	ForwardM   float64 `json:"f"`
+	RightM     float64 `json:"r"`
+	TireTempC  float64 `json:"tire"`
+	BrakeTempC float64 `json:"brake"`
+	Damage     float64 `json:"damage"`
+	Surface    string  `json:"surface,omitempty"`
+}
+
+// Race holds the values of the game's race timer. They are not official results.
+type Race struct {
+	Kind     string   `json:"kind"`
+	Position *int     `json:"position,omitempty"`
+	Racers   *int     `json:"racers,omitempty"`
+	Lap      *int     `json:"lap,omitempty"`
+	Laps     *int     `json:"laps,omitempty"`
+	ElapsedS float64  `json:"elapsedS"`
+	LapS     float64  `json:"lapS"`
+	LastLapS *float64 `json:"lastLapS,omitempty"`
+	BestLapS *float64 `json:"bestLapS,omitempty"`
+}
+
+// MaxWheels is the number of wheels the game reports in detail.
+const MaxWheels = 10
 
 // Batch is one upload.
 type Batch struct {
@@ -182,7 +238,7 @@ var idPattern = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}$`)
 // ValidateEnvelope checks everything about a batch except its individual samples.
 func (b *Batch) ValidateEnvelope() error {
 	switch {
-	case b.SchemaVersion != SchemaVersion:
+	case b.SchemaVersion < MinSchemaVersion || b.SchemaVersion > SchemaVersion:
 		return fmt.Errorf("unsupported schemaVersion %d", b.SchemaVersion)
 	case !idPattern.MatchString(b.BatchID):
 		return errors.New("invalid batchId")
@@ -244,6 +300,19 @@ func (s *Sample) Validate() error {
 		{"destinationDistanceM", s.DestinationDistanceM, 0, 1e7},
 		{"engineDamage", s.EngineDamage, 0, 1.01},
 		{"coolantTempC", s.CoolantTempC, -100, 1000},
+		{"steering", s.Steering, -1.5, 1.5},
+		{"clutch", s.Clutch, -1.5, 1.5},
+		{"accelMs2", s.AccelMs2, -10_000, 10_000},
+		{"torqueNm", s.TorqueNm, -1e6, 1e6},
+		{"powerKw", s.PowerKw, -1e6, 1e6},
+		{"boostBar", s.BoostBar, -10, 100},
+		{"fuelRateLph", s.FuelRateLph, 0, 1e6},
+		{"motorPowerRatio", s.MotorPowerRatio, -1.5, 1.5},
+		{"cruiseKmh", s.CruiseKmh, 0, 2000},
+		{"limiterKmh", s.LimiterKmh, 0, 2000},
+		{"rainStrength", s.RainStrength, 0, 1.01},
+		{"airTempC", s.AirTempC, -100, 200},
+		{"timeOfDayH", s.TimeOfDayH, 0, 24.01},
 	} {
 		if b.v != nil && !finiteWithin(*b.v, b.min, b.max) {
 			return fmt.Errorf("%s out of range", b.name)
@@ -261,7 +330,56 @@ func (s *Sample) Validate() error {
 	if s.ProtocolVersion != nil && len(*s.ProtocolVersion) > 16 {
 		return errors.New("protocolVersion too long")
 	}
+	for _, word := range []string{s.TurnSignal, s.Mission, s.Destination, s.Weather} {
+		if !validWord(word) {
+			return errors.New("unknown word")
+		}
+	}
+	if len(s.Wheels) > MaxWheels {
+		return errors.New("too many wheels")
+	}
+	for _, w := range s.Wheels {
+		if !finiteWithin(w.ForwardM, -100, 100) || !finiteWithin(w.RightM, -100, 100) || !finiteWithin(w.TireTempC, -100, 5000) ||
+			!finiteWithin(w.BrakeTempC, -100, 5000) || !finiteWithin(w.Damage, 0, 1.01) || !validWord(w.Surface) {
+			return errors.New("wheel out of range")
+		}
+	}
+	if r := s.Race; r != nil {
+		times := []float64{r.ElapsedS, r.LapS}
+		for _, t := range []*float64{r.LastLapS, r.BestLapS} {
+			if t != nil {
+				times = append(times, *t)
+			}
+		}
+		for _, t := range times {
+			if !finiteWithin(t, 0, 1e6) {
+				return errors.New("race time out of range")
+			}
+		}
+		for _, n := range []*int{r.Position, r.Racers, r.Lap, r.Laps} {
+			if n != nil && (*n < 0 || *n > 65535) {
+				return errors.New("race value out of range")
+			}
+		}
+		if r.Kind == "" || !validWord(r.Kind) {
+			return errors.New("unknown race kind")
+		}
+	}
 	return nil
+}
+
+// validWord accepts short lower-case words. Newer agents may send words that this server
+// does not know yet; the pages show them as they are.
+func validWord(s string) bool {
+	if len(s) > 24 {
+		return false
+	}
+	for _, c := range s {
+		if (c < 'a' || c > 'z') && c != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 func finiteWithin(v, min, max float64) bool {

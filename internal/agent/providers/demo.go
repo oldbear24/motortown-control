@@ -23,6 +23,8 @@ type Simulator struct {
 	clock    int64
 	frame    uint32
 	coolant  float64
+	tires    float64
+	brakes   float64
 	next     int
 	variant  int
 }
@@ -49,7 +51,7 @@ func NewSimulator(variant int) (*Simulator, error) {
 	}
 	variant = ((variant % len(demo.Loops)) + len(demo.Loops)) % len(demo.Loops)
 	loop := demo.Loops[variant]
-	s := &Simulator{variant: variant, fuel: 210 - 40*float64(variant), odometer: 48_210.5 + 1000*float64(variant), coolant: 35, clock: 1_000_000}
+	s := &Simulator{variant: variant, fuel: 210 - 40*float64(variant), odometer: 48_210.5 + 1000*float64(variant), coolant: 35, tires: 22, brakes: 25, clock: 1_000_000}
 	for i, name := range loop {
 		if i > 0 {
 			// Intermediate nodes are named after their road, in the direction it was drawn.
@@ -155,9 +157,26 @@ func (s *Simulator) Step(dt float64) []byte {
 		FuelType: 2, CoolantTempC: float32(s.coolant), FuelAmount: float32(s.fuel), FuelCapacity: demoTank, OdometerKm: s.odometer,
 		SpeedLimitKmh: []float32{50, 70, 90}[s.variant], DestinationM: float32(math.Max(0, s.stops[s.next]-s.pos)),
 		GrossKg: float32(own + cargo), CargoKg: float32(cargo), Name: names[s.variant], Key: strings.ReplaceAll(names[s.variant], " ", "_"),
+		TorqueNm: float32(900 * throttle), PowerKw: float32(900 * throttle * rpm / 9549), BoostBar: float32(1.6 * throttle), GearRatio: float32(12 / math.Max(1, float64(gear))),
+		FuelRateLph: float32((0.0008 + 0.0022*throttle) * 3600), Weather: 0, Hour: float32(math.Mod(9+s.odometer/40, 24)), AirC: 18, Mission: 3, Destination: []uint8{5, 2, 2}[s.variant],
+		Flags2: 1 << 3, Wheels: s.wheels(brakeInput),
 		CombinationKg: float32(own + cargo + trailerCargo + 6200*float64(trailers)), TrailersCargoKg: float32(trailerCargo), TrailerCount: trailers,
 	}
 	return fixture.Encode(f)
+}
+
+// wheels warm up with speed; the brakes with braking.
+func (s *Simulator) wheels(brake float64) []fixture.Wheel {
+	s.tires += (30 + 2.2*s.speed - s.tires) * 0.0005
+	s.brakes += (25+900*brake*math.Min(1, s.speed/10))*0.002 - s.brakes*0.002
+	var out []fixture.Wheel
+	for i, forward := range [][]float32{{5.2, 0}, {3.1, -1.2, -2.5}, {3.4, -0.6, -1.9}}[s.variant] {
+		for _, right := range []float32{-1, 1} {
+			out = append(out, fixture.Wheel{TireC: float32(s.tires) + 3*float32(i) + right, BrakeC: float32(s.brakes) + 6*float32(i), LoadN: 22_000,
+				Damage: 0.02 * float32(i+1), ForwardM: forward, RightM: right, Surface: 5, Contact: 1})
+		}
+	}
+	return out
 }
 
 func (s *Simulator) locate() (x, y, yaw float64) {

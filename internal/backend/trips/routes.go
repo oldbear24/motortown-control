@@ -16,6 +16,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
+	"github.com/oldbear24/motortown-control/internal/shared/drive"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
 
@@ -101,7 +102,7 @@ func track(e *core.RequestEvent) error {
 		at := r.CapturedAt.Time()
 		if i > 0 {
 			dt := at.Sub(prevAt).Seconds()
-			if pos == nil || prevPos == nil || dt > 60 || distance(pos, prevPos) > 140*math.Max(dt, 1) {
+			if pos == nil || prevPos == nil || dt > 60 || drive.Distance(pos, prevPos) > 140*math.Max(dt, 1) {
 				pendingBreak = true
 			}
 		}

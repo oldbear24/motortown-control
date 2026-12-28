@@ -51,6 +51,7 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		agents := pairing.Register(se, cfg)
 		ingest.Register(se, cfg, agents)
 		trips.Register(se)
+		trips.RegisterTeam(se, agents)
 		routing.Register(se)
 		discord.Register(se)
 		g := se.Router.Group(kit.Prefix)
@@ -157,7 +158,8 @@ type Capability struct {
 // when an agent of this company has actually received it.
 var documented = []string{"position", "headingDeg", "speedKmh", "rpm", "gear", "fuelL", "fuelPercent", "energyKwh", "odometerKm",
 	"grossWeightKg", "cargoWeightKg", "trailerCargoWeightKg", "trailerCount", "speedLimitKmh", "destinationDistanceM",
-	"engineDamage", "coolantTempC", "engineOverheated", "aiDriving", "moneyBalance"}
+	"engineDamage", "coolantTempC", "engineOverheated", "aiDriving", "moneyBalance",
+	"engineOutput", "fuelRateLph", "wheels", "environment", "race"}
 
 const noAISource = "The game does not provide this field through supported sources available to this installation."
 

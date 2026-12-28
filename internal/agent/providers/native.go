@@ -48,6 +48,7 @@ func Normalize(p *decoder.Packet, source string, shareMoney bool) protocol.Sampl
 			s.FuelCapacityL = num(float64(b.FuelCapacity), 1)
 		}
 	}
+	addDetails(&s, p, b)
 	s.OdometerKm = num(b.OdometerKm, 4)
 	s.GrossWeightKg, s.CargoWeightKg = num(float64(b.GrossWeightKg), 1), num(float64(b.CargoWeightKg), 1)
 	s.EngineDamage = num(min(1, max(0, float64(b.EngineDamage))), 3)
@@ -71,6 +72,76 @@ func Normalize(p *decoder.Packet, source string, shareMoney bool) protocol.Sampl
 		s.TrailerCount = protocol.Ptr(int(t.TrailerCount))
 	}
 	return s
+}
+
+func word(names []string, i uint8) string {
+	if int(i) < len(names) {
+		return names[i]
+	}
+	return "unknown" // 255, or a value of a newer game version
+}
+
+// Words for the enumerations of the protocol. An empty word means "none".
+var (
+	turnSignals  = []string{"", "left", "right", "hazard"}
+	missions     = []string{"", "time_attack", "autocross", "delivery", "race", "police"}
+	weathers     = []string{"sunny", "rain", "fog"}
+	destinations = []string{"", "quest", "cargo", "mail", "passenger", "bus_stop", "towing", "police", "fire", "escort", "event", "custom_marker"}
+	raceKinds    = []string{"", "event", "time_attack", "autocross"}
+	surfaces     = []string{"default", "grass", "dirt", "vehicle", "metal", "asphalt", "wood", "snow", "rubber", "plastic", "sand", "mud", "water"}
+)
+
+func addDetails(s *protocol.Sample, p *decoder.Packet, b *decoder.BlockV11) {
+	num := func(v float32, decimals int) *float64 { return protocol.Ptr(units.Round(float64(v), decimals)) }
+	on := func(bit uint32) *bool { return protocol.Ptr(b.Flags2&bit != 0) }
+	s.Steering, s.Clutch, s.Handbrake = num(p.Steering, 3), num(p.Clutch, 3), protocol.Ptr(p.Handbrake || b.Flags2&decoder.Flag2ParkingBrake != 0)
+	s.AccelMs2 = num(p.AccelCmS2[0]/100, 2)
+	s.Ignition, s.HighBeam, s.Headlight = on(decoder.Flag2Ignition), on(decoder.Flag2HighBeam), protocol.Ptr(p.Flags&decoder.FlagHeadlight != 0)
+	if p.EngineMaxRPM > 0 {
+		s.TorqueNm, s.PowerKw = num(b.EngineTorqueNm, 0), num(b.EnginePowerKw, 1)
+		if b.FuelType == decoder.FuelElectric {
+			s.MotorPowerRatio = num(b.EVPowerRatio, 3)
+		} else {
+			s.BoostBar = num(b.BoostBar, 2)
+		}
+	}
+	if b.FuelType != decoder.FuelNone && b.FuelType != decoder.FuelUnknown && b.FuelRateLph >= 0 {
+		s.FuelRateLph = num(b.FuelRateLph, 1)
+	}
+	if p.Flags&decoder.FlagCruise != 0 {
+		s.CruiseKmh = num(b.CruiseTargetKmh, 0)
+	}
+	if b.Flags2&decoder.Flag2LimiterActive != 0 {
+		s.LimiterKmh = num(b.LimiterTargetKmh, 0)
+	}
+	s.TurnSignal, s.Mission, s.Destination = word(turnSignals, b.TurnSignal), word(missions, b.MissionType), word(destinations, b.DestinationKind)
+	s.Weather, s.RainStrength = word(weathers, b.Weather), num(min(1, max(0, b.RainStrength)), 2)
+	s.AirTempC, s.TimeOfDayH = num(b.AirTempC, 1), num(min(24, max(0, b.TimeOfDayH)), 2)
+	if kind := word(raceKinds, b.RaceSource); kind != "" {
+		r := &protocol.Race{Kind: kind, ElapsedS: *num(max(0, b.RaceElapsedS), 3), LapS: *num(max(0, b.LapTimeS), 3)}
+		count := func(v int) *int { // 0 means "not available" for all of them
+			if v == 0 {
+				return nil
+			}
+			return &v
+		}
+		r.Position, r.Racers, r.Lap, r.Laps = count(int(b.RacePosition)), count(int(b.NumRacers)), count(int(b.LapNumber)), count(int(b.TotalLaps))
+		if b.LastLapS > 0 {
+			r.LastLapS = num(b.LastLapS, 3)
+		}
+		if b.BestLapS > 0 {
+			r.BestLapS = num(b.BestLapS, 3)
+		}
+		s.Race = r
+	}
+	for _, w := range b.Wheels {
+		out := protocol.Wheel{ForwardM: *num(w.ForwardM, 2), RightM: *num(w.RightM, 2), TireTempC: *num(w.TireTempC, 0),
+			BrakeTempC: *num(w.BrakeTempC, 0), Damage: *num(min(1, max(0, w.Damage)), 3)}
+		if w.Contact { // the game reports "default" while the wheel is in the air
+			out.Surface = word(surfaces, w.Surface)
+		}
+		s.Wheels = append(s.Wheels, out)
+	}
 }
 
 // Capabilities lists the metrics that a sample actually contains.
@@ -101,6 +172,11 @@ func Capabilities(s *protocol.Sample) []string {
 	add("engineOverheated", s.EngineOverheated != nil)
 	add("aiDriving", s.AIDriving != nil)
 	add("moneyBalance", s.MoneyBalance != nil)
+	add("engineOutput", s.PowerKw != nil)
+	add("fuelRateLph", s.FuelRateLph != nil)
+	add("wheels", len(s.Wheels) > 0)
+	add("environment", s.Weather != "")
+	add("race", s.Race != nil)
 	return out
 }
 

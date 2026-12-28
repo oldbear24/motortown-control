@@ -125,12 +125,14 @@ func (s *Service) Ingest(app core.App, a *pairing.Agent, b *protocol.Batch, now 
 	return ack, nil
 }
 
-// accept validates the samples and orders them by sequence.
+// accept validates the samples and orders them by sequence. The Windows app also works
+// without a connection, so drives may arrive long after they took place. The limit is the
+// time for which tracks are kept.
 func (s *Service) accept(b *protocol.Batch, offset time.Duration, now time.Time, withhold bool, ack *protocol.BatchAck) []row {
 	rows := make([]row, 0, len(b.Samples))
 	for _, sample := range b.Samples {
 		at := sample.CapturedAt.UTC().Add(offset)
-		if sample.Validate() != nil || at.After(now.Add(futureLimit)) || at.Before(now.Add(-s.cfg.SampleRetention)) {
+		if sample.Validate() != nil || at.After(now.Add(futureLimit)) || at.Before(now.Add(-s.cfg.TrackRetention)) {
 			ack.Rejected++
 			continue
 		}

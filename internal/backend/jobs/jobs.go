@@ -124,18 +124,19 @@ func (r *Runner) Rollup(now time.Time) {
 }
 
 // Purge applies the retention periods in small batches, so that ingest is never blocked
-// for long. Samples of a session go only after its trips have been calculated.
+// for long. Samples of a session go only after its trips have been calculated. Their age
+// counts from the upload: a drive that arrives late, maybe in parts, needs its samples.
 func (r *Runner) Purge(now time.Time) error {
 	cut := func(d time.Duration) string { return now.Add(-d).UTC().Format(types.DefaultDateLayout) }
 	samples, err := r.deleteBatches(`DELETE FROM {{telemetry_samples}} WHERE [[id]] IN (
 		SELECT t.[[id]] FROM {{sessions}} s JOIN {{telemetry_samples}} t ON t.[[session]] = s.[[id]]
-		WHERE s.[[endedAt]] != '' AND s.[[dirty]] = FALSE AND s.[[samplesPurged]] = FALSE AND s.[[lastCapturedAt]] < {:before}
+		WHERE s.[[endedAt]] != '' AND s.[[dirty]] = FALSE AND s.[[samplesPurged]] = FALSE AND s.[[lastReceivedAt]] < {:before}
 		LIMIT {:batch})`, cut(r.cfg.SampleRetention))
 	if err != nil {
 		return err
 	}
 	_, err = r.app.DB().NewQuery(`UPDATE {{sessions}} SET [[samplesPurged]] = TRUE WHERE [[endedAt]] != '' AND [[dirty]] = FALSE
-		AND [[samplesPurged]] = FALSE AND [[lastCapturedAt]] < {:before}`).Bind(dbx.Params{"before": cut(r.cfg.SampleRetention)}).Execute()
+		AND [[samplesPurged]] = FALSE AND [[lastReceivedAt]] < {:before}`).Bind(dbx.Params{"before": cut(r.cfg.SampleRetention)}).Execute()
 	if err != nil {
 		return err
 	}

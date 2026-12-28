@@ -39,6 +39,13 @@ func TestSampleValidate(t *testing.T) {
 		"negative fuel":        {func(s *Sample) { s.FuelL = Ptr(-1.0) }, false},
 		"fuel percent too big": {func(s *Sample) { s.FuelPercent = Ptr(250.0) }, false},
 		"absurd gear":          {func(s *Sample) { s.Gear = Ptr(900) }, false},
+		"wheel":                {func(s *Sample) { s.Wheels = []Wheel{{TireTempC: 80, Surface: "asphalt"}} }, true},
+		"burning wheel":        {func(s *Sample) { s.Wheels = []Wheel{{TireTempC: math.Inf(1)}} }, false},
+		"too many wheels":      {func(s *Sample) { s.Wheels = make([]Wheel, MaxWheels+1) }, false},
+		"text as a word":       {func(s *Sample) { s.Weather = "<b>rain</b>" }, false},
+		"race":                 {func(s *Sample) { s.Race = &Race{Kind: "event", LapS: 12} }, true},
+		"race without kind":    {func(s *Sample) { s.Race = &Race{} }, false},
+		"negative lap time":    {func(s *Sample) { s.Race = &Race{Kind: "event", LastLapS: Ptr(-1.0)} }, false},
 		"huge vehicle key":     {func(s *Sample) { s.VehicleRef = &VehicleRef{Key: strings.Repeat("x", 65)} }, false},
 	}
 	for name, c := range cases {
@@ -60,7 +67,8 @@ func TestEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*Batch){
-		"schema":        func(b *Batch) { b.SchemaVersion = 2 },
+		"schema":        func(b *Batch) { b.SchemaVersion = 3 },
+		"no schema":     func(b *Batch) { b.SchemaVersion = 0 },
 		"batch id":      func(b *Batch) { b.BatchID = "../../etc" },
 		"session id":    func(b *Batch) { b.AgentSessionID = "" },
 		"ordinal":       func(b *Batch) { b.SessionOrdinal = 0 },

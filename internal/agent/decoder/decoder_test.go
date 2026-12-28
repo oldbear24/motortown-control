@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -23,7 +24,11 @@ func truck(minor uint8) fixture.Fields {
 		Flags2: decoder.Flag2TrailerAttached, FuelType: 2, CoolantTempC: 91.5, EngineDamage: 0.0625,
 		FuelAmount: 300, FuelCapacity: 400, OdometerKm: 98765.4321, SpeedLimitKmh: 80, DestinationM: 1500.5,
 		GrossKg: 18000, CargoKg: 9000, Money: 9_007_199_254_740_993, Name: "Testovací tahač", Key: "FixtureTruck",
-		CombinationKg: 40500.5, TrailersCargoKg: 12000.25, TrailerCount: 2,
+		CombinationKg: 40500.5, TrailersCargoKg: 12000.25, TrailerCount: 2, AccelCmS2: [3]float32{120, -30, 9},
+		Autopilot: 1, Turn: 3, Transmission: 2, Mission: 4, Weather: 1, Destination: 2, RaceSource: 1, TorqueNm: 812.25, PowerKw: 240.5,
+		BoostBar: 1.25, GearRatio: 3.75, CruiseKmh: 88, LimiterKmh: 90, AutopilotMaxKmh: 110, FuelRateLph: 35.5, EconomyKpl: 2.75,
+		EVPower: -0.25, Race: [4]float32{754.625, 102.375, 101.5, 99.25}, Lap: 3, Laps: 5, Position: 2, Racers: 12, Hour: 13.5, AirC: 21.5, Rain: 0.375,
+		Wheels: []fixture.Wheel{{Angular: 40.5, SlipRatio: 0.0625, SlipAngle: -1.5, SuspensionM: 0.03125, SuspensionRatio: 0.625, TireC: 78.5, BrakeC: 210.25, LoadN: 41250, Damage: 0.125, ForwardM: 4.75, RightM: -1, Surface: 5, Contact: 1}, {Angular: 39.5, SlipRatio: 0.5, SlipAngle: 0.75, SuspensionM: -0.25, SuspensionRatio: 0.5, TireC: 81.25, BrakeC: 176.5, LoadN: 61000, Damage: 0, ForwardM: -1.5, RightM: 0.875, Surface: 2, Contact: 0}},
 	}
 }
 
@@ -41,7 +46,7 @@ func TestDecodeKnownValues(t *testing.T) {
 		if p.TimestampUs != 5_000_000 || p.FrameNumber != 77 || p.VehicleID != -1 || p.ClassHash != 0xCAFEBABE ||
 			p.PositionCm != [3]float32{12345.5, -6789.25, 150} || p.RotationXYZW != [4]float32{0, 0, 0, 1} ||
 			p.EngineRPM != 1850 || p.EngineMaxRPM != 2600 || p.Gear != 7 || p.MaxForwardGear != 12 ||
-			p.SpeedKmh != 72.5 || p.Throttle != 0.5 || p.Brake != 0.25 || p.Steering != -0.125 ||
+			p.SpeedKmh != 72.5 || p.AccelCmS2 != [3]float32{120, -30, 9} || p.Throttle != 0.5 || p.Brake != 0.25 || p.Steering != -0.125 ||
 			!p.Handbrake || !p.InVehicle() || p.Paused() || p.FuelRatio != 0.75 {
 			t.Fatalf("v1.%d: wrong v1.0 block: %+v", minor, p)
 		}
@@ -52,8 +57,14 @@ func TestDecodeKnownValues(t *testing.T) {
 			want := decoder.BlockV11{Flags2: decoder.Flag2TrailerAttached, FuelType: 2, CoolantTempC: 91.5,
 				EngineDamage: 0.0625, FuelAmount: 300, FuelCapacity: 400, OdometerKm: 98765.4321,
 				RoadSpeedLimitKmh: 80, DestinationDistanceM: 1500.5, GrossWeightKg: 18000, CargoWeightKg: 9000,
-				Money: 9_007_199_254_740_993, VehicleName: "Testovací tahač", VehicleKey: "FixtureTruck"}
-			if *b != want {
+				Money: 9_007_199_254_740_993, VehicleName: "Testovací tahač", VehicleKey: "FixtureTruck",
+				AutopilotMode: 1, TurnSignal: 3, TransmissionType: 2, MissionType: 4, Weather: 1, DestinationKind: 2, RaceSource: 1, ReverseGears: 1,
+				EngineTorqueNm: 812.25, EnginePowerKw: 240.5, BoostBar: 1.25, GearRatio: 3.75, CruiseTargetKmh: 88, LimiterTargetKmh: 90,
+				AutopilotMaxKmh: 110, FuelRateLph: 35.5, FuelEconomyKpl: 2.75, EVPowerRatio: -0.25, RaceElapsedS: 754.625, LapTimeS: 102.375,
+				LastLapS: 101.5, BestLapS: 99.25, LapNumber: 3, TotalLaps: 5, RacePosition: 2, NumRacers: 12, SectionIndex: -1,
+				TimeOfDayH: 13.5, AirTempC: 21.5, RainStrength: 0.375, WheelCount: 2,
+				Wheels: []decoder.Wheel{{AngularRadS: 40.5, SlipRatio: 0.0625, SlipAngleDeg: -1.5, SuspensionM: 0.03125, SuspensionRatio: 0.625, TireTempC: 78.5, BrakeTempC: 210.25, LoadN: 41250, Damage: 0.125, ForwardM: 4.75, RightM: -1, Surface: 5, Contact: true}, {AngularRadS: 39.5, SlipRatio: 0.5, SlipAngleDeg: 0.75, SuspensionM: -0.25, SuspensionRatio: 0.5, TireTempC: 81.25, BrakeTempC: 176.5, LoadN: 61000, Damage: 0, ForwardM: -1.5, RightM: 0.875, Surface: 2, Contact: false}}}
+			if !reflect.DeepEqual(*b, want) {
 				t.Fatalf("v1.%d: got %+v, want %+v", minor, *b, want)
 			}
 		}
@@ -270,6 +281,33 @@ func TestOfficialSamples(t *testing.T) {
 			num("destination_distance_m", float64(b.DestinationDistanceM))
 			num("gross_weight_kg", float64(b.GrossWeightKg))
 			num("cargo_weight_kg", float64(b.CargoWeightKg))
+			for key, got := range map[string]float64{"autopilot_mode": float64(b.AutopilotMode), "turn_signal": float64(b.TurnSignal),
+				"transmission_type": float64(b.TransmissionType), "mission_type": float64(b.MissionType), "weather": float64(b.Weather),
+				"destination_kind": float64(b.DestinationKind), "race_source": float64(b.RaceSource), "num_reverse_gears": float64(b.ReverseGears),
+				"engine_torque_nm": float64(b.EngineTorqueNm), "engine_power_kw": float64(b.EnginePowerKw), "boost_bar": float64(b.BoostBar),
+				"current_gear_ratio": float64(b.GearRatio), "cruise_target_kmh": float64(b.CruiseTargetKmh), "speed_limiter_target_kmh": float64(b.LimiterTargetKmh),
+				"autopilot_max_speed_kmh": float64(b.AutopilotMaxKmh), "fuel_rate_lph": float64(b.FuelRateLph), "fuel_economy_kpl": float64(b.FuelEconomyKpl),
+				"ev_power_ratio": float64(b.EVPowerRatio), "race_elapsed_s": float64(b.RaceElapsedS), "lap_time_s": float64(b.LapTimeS),
+				"last_lap_s": float64(b.LastLapS), "best_lap_s": float64(b.BestLapS), "lap_number": float64(b.LapNumber), "total_laps": float64(b.TotalLaps),
+				"race_position": float64(b.RacePosition), "num_racers": float64(b.NumRacers), "section_index": float64(b.SectionIndex),
+				"section_count": float64(b.SectionCount), "time_of_day_h": float64(b.TimeOfDayH), "air_temp_c": float64(b.AirTempC),
+				"rain_strength": float64(b.RainStrength), "wheel_count": float64(b.WheelCount), "clutch": float64(p.Clutch)} {
+				num(key, got)
+			}
+			for i, x := range want["wheels"].([]any) {
+				x, w := x.(map[string]any), b.Wheels[i]
+				contact := 0.0
+				if w.Contact {
+					contact = 1
+				}
+				for key, got := range map[string]float64{"angular_velocity_rad_s": float64(w.AngularRadS), "slip_ratio": float64(w.SlipRatio), "slip_angle_deg": float64(w.SlipAngleDeg),
+					"suspension_travel_m": float64(w.SuspensionM), "suspension_ratio": float64(w.SuspensionRatio), "tire_temp_c": float64(w.TireTempC), "brake_temp_c": float64(w.BrakeTempC),
+					"vertical_load_n": float64(w.LoadN), "tire_damage": float64(w.Damage), "local_forward_m": float64(w.ForwardM), "local_right_m": float64(w.RightM), "surface": float64(w.Surface), "contact": contact} {
+					if x[key] != got {
+						t.Errorf("%s wheel %d %s: got %v, want %v", name, i, key, got, x[key])
+					}
+				}
+			}
 			if b.VehicleName != want["vehicle_name_en"] || b.VehicleKey != want["vehicle_key"] {
 				t.Errorf("%s: vehicle %q %q", name, b.VehicleName, b.VehicleKey)
 			}

@@ -1,3 +1,4 @@
+// Package trips stores and serves the trips of an organization.
 package trips
 
 import (
@@ -9,6 +10,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 
+	"github.com/oldbear24/motortown-control/internal/shared/drive"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
 
@@ -44,7 +46,7 @@ type sampleRow struct {
 	Data       string         `db:"data"`
 }
 
-func loadPoints(app core.App, session string, from int64) ([]Point, error) {
+func loadPoints(app core.App, session string, from int64) ([]drive.Point, error) {
 	var rows []sampleRow
 	err := app.DB().Select("sequence", "capturedAt", "data").From("telemetry_samples").
 		Where(dbx.HashExp{"session": session}).AndWhere(dbx.NewExp("[[sequence]] >= {:from}", dbx.Params{"from": from})).
@@ -52,16 +54,14 @@ func loadPoints(app core.App, session string, from int64) ([]Point, error) {
 	if err != nil {
 		return nil, err
 	}
-	pts := make([]Point, 0, len(rows))
+	pts := make([]drive.Point, 0, len(rows))
 	for _, r := range rows {
 		var s protocol.Sample
 		if err := json.Unmarshal([]byte(r.Data), &s); err != nil {
 			return nil, err
 		}
-		pts = append(pts, Point{Seq: r.Sequence, At: r.CapturedAt.Time(), Pos: s.Position, SpeedKmh: s.SpeedKmh, RPM: s.RPM,
-			FuelL: s.FuelL, FuelPct: s.FuelPercent, EnergyKwh: s.EnergyKwh, OdometerKm: s.OdometerKm, Money: s.MoneyBalance,
-			CoolantC: s.CoolantTempC, Overheated: s.EngineOverheated,
-			Paused: s.Paused != nil && *s.Paused})
+		s.Sequence = r.Sequence
+		pts = append(pts, drive.FromSample(&s, r.CapturedAt.Time()))
 	}
 	return pts, nil
 }
@@ -89,7 +89,7 @@ func (p *Processor) process(session *core.Record) error {
 		return err
 	}
 	open := session.GetDateTime("endedAt").IsZero()
-	trips := Compute(pts, open)
+	trips := drive.Compute(pts, open)
 
 	var excluded []int
 	_ = session.UnmarshalJSONField("excludedTrips", &excluded)
@@ -99,14 +99,14 @@ func (p *Processor) process(session *core.Record) error {
 	}
 	// A deleted trip is recalculated here under its old number and then skipped, so later
 	// trips keep their numbers.
-	var pieces []roadPiece
+	var pieces []drive.RoadPiece
 	drawn := p.roads[session.Id]
 	for _, t := range trips {
 		path := pts[t.First : t.Last+1]
 		for len(path) > 1 && path[1].Seq <= drawn && !rebuild {
 			path = path[1:]
 		}
-		pieces = append(pieces, roadPieces(path)...)
+		pieces = append(pieces, drive.RoadPieces(path)...)
 	}
 
 	err = p.app.RunInTransaction(func(tx core.App) error {
@@ -147,7 +147,7 @@ func (p *Processor) process(session *core.Record) error {
 	return nil
 }
 
-func saveTrip(tx core.App, session, r *core.Record, index int, t Trip, pts []Point, rebuild bool) error {
+func saveTrip(tx core.App, session, r *core.Record, index int, t drive.Trip, pts []drive.Point, rebuild bool) error {
 	if r == nil {
 		c, err := tx.FindCachedCollectionByNameOrId("trips")
 		if err != nil {
@@ -179,10 +179,8 @@ func saveTrip(tx core.App, session, r *core.Record, index int, t Trip, pts []Poi
 		}
 	}
 	now := types.NowDateTime().String()
-	for _, b := range Downsample(pts[t.First:t.Last+1], !t.Active) {
-		metrics, err := json.Marshal(map[string]any{"speedKmh": b.SpeedKmh, "rpm": b.RPM, "fuelL": b.FuelL,
-			"fuelPercent": b.FuelPct, "energyKwh": b.EnergyKwh, "coolantTempC": b.CoolantC,
-			"engineOverheated": b.Overheated, "paused": b.Paused})
+	for _, b := range drive.Downsample(pts[t.First:t.Last+1], !t.Active) {
+		metrics, err := json.Marshal(b.TrackMetrics())
 		if err != nil {
 			return err
 		}

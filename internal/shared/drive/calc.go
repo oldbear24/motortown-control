@@ -1,5 +1,6 @@
-// Package trips derives trips from stored samples and serves trip data.
-package trips
+// Package drive derives trips, tracks and roads from samples. The server and the Windows
+// app use the same calculation, so a drive has the same result on both.
+package drive
 
 import (
 	"math"
@@ -24,6 +25,19 @@ type Point struct {
 	CoolantC   *float64
 	Overheated *bool
 	Paused     bool
+}
+
+// FromSample extracts what the calculation needs.
+func FromSample(s *protocol.Sample, at time.Time) Point {
+	return Point{Seq: s.Sequence, At: at, Pos: s.Position, SpeedKmh: s.SpeedKmh, RPM: s.RPM, FuelL: s.FuelL, FuelPct: s.FuelPercent,
+		EnergyKwh: s.EnergyKwh, OdometerKm: s.OdometerKm, Money: s.MoneyBalance, CoolantC: s.CoolantTempC,
+		Overheated: s.EngineOverheated, Paused: s.Paused != nil && *s.Paused}
+}
+
+// TrackMetrics are the values stored with a point of a track.
+func (p *Point) TrackMetrics() map[string]any {
+	return map[string]any{"speedKmh": p.SpeedKmh, "rpm": p.RPM, "fuelL": p.FuelL, "fuelPercent": p.FuelPct, "energyKwh": p.EnergyKwh,
+		"coolantTempC": p.CoolantC, "engineOverheated": p.Overheated, "paused": p.Paused}
 }
 
 // Rules of the calculation. They are constants so that a trip can be reproduced.
@@ -66,13 +80,14 @@ type Trip struct {
 	Quality        Quality
 }
 
-func distance(a, b *protocol.Position) float64 {
+// Distance is the straight distance in metres.
+func Distance(a, b *protocol.Position) float64 {
 	return math.Sqrt((a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z))
 }
 
-// plausibleM is the furthest a vehicle can have moved in dt. It allows for speed changes
+// PlausibleM is the furthest a vehicle can have moved in dt. It allows for speed changes
 // between samples, and rejects teleports, respawns and map transitions.
-func plausibleM(a, b *Point, dt float64) float64 {
+func PlausibleM(a, b *Point, dt float64) float64 {
 	if a.SpeedKmh == nil || b.SpeedKmh == nil {
 		return 140 * dt // about 500 km/h
 	}
@@ -91,8 +106,8 @@ func moving(pts []Point, i int) bool {
 		return false
 	}
 	dt := p.At.Sub(pts[i-1].At).Seconds()
-	d := distance(p.Pos, pts[i-1].Pos)
-	return dt > 0 && d/dt >= units.KmhToMs(movingKmh) && d <= plausibleM(&pts[i-1], p, dt)
+	d := Distance(p.Pos, pts[i-1].Pos)
+	return dt > 0 && d/dt >= units.KmhToMs(movingKmh) && d <= PlausibleM(&pts[i-1], p, dt)
 }
 
 // Compute splits ordered points of one session into trips. sessionOpen tells whether more
@@ -178,10 +193,10 @@ func measure(pts []Point) Trip {
 		if moving(pts, i) {
 			t.MovingS += dt
 		}
-		limit := plausibleM(a, b, dt)
+		limit := PlausibleM(a, b, dt)
 		if a.Pos != nil && b.Pos != nil {
 			posT += dt
-			if d := distance(a.Pos, b.Pos); d <= limit {
+			if d := Distance(a.Pos, b.Pos); d <= limit {
 				posM += d
 			} else {
 				t.Quality.PositionJumps++
@@ -258,7 +273,7 @@ func Downsample(pts []Point, final bool) []Point {
 			if pts[i].At.Sub(last.At) < every {
 				continue
 			}
-			if pts[i].Pos != nil && last.Pos != nil && distance(pts[i].Pos, last.Pos) < minMove {
+			if pts[i].Pos != nil && last.Pos != nil && Distance(pts[i].Pos, last.Pos) < minMove {
 				continue
 			}
 		}
