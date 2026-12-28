@@ -47,6 +47,7 @@ test("a user signs in and creates an organization", async () => {
   await olga.getByLabel("Password").fill("wrong password");
   await olga.getByRole("button", { name: "Sign in" }).click();
   await expect(olga.getByRole("alert")).toHaveText("The e-mail address or password is wrong.");
+  await expect(olga.getByText("This server has no administrator yet.")).toBeVisible();
   await olga.getByLabel("Password").fill("owner test password");
   await olga.getByRole("button", { name: "Sign in" }).click();
   await olga.getByLabel("Organization name").fill("Lomnice Transport");

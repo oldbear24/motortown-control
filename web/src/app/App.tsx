@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Loaded } from "../components/ui";
 import { InvitePage } from "../features/auth/InvitePage";
 import { LoginPage } from "../features/auth/LoginPage";
+import { SetupPage } from "../features/auth/SetupPage";
 import { WelcomePage } from "../features/auth/WelcomePage";
 import { keepSignedIn, pb } from "../lib/api";
 import { useCollection, useThresholds, useUser } from "../lib/data";
@@ -21,6 +22,7 @@ const TripsPage = lazy(() => import("../features/trips/TripsPage"));
 const TripPage = lazy(() => import("../features/trips/TripPage"));
 const AnalyticsPage = lazy(() => import("../features/analytics/AnalyticsPage"));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage"));
+const ProfilePage = lazy(() => import("../features/settings/ProfilePage"));
 const CompanyPage = lazy(() => import("../features/company/CompanyPage"));
 
 const selectedKey = "fleet.company";
@@ -38,6 +40,7 @@ export function App() {
     previous.current = userId;
   }, [userId, client]);
   if (location.pathname === "/invite") return <InvitePage />;
+  if (location.pathname === "/setup") return <SetupPage />;
   if (!user) return <LoginPage />;
   return <SignedIn key={user.id} user={user} />;
 }
@@ -99,6 +102,7 @@ function InCompany({ user, company, companies, select }: { user: AppState["user"
                   <Route path="/analytics" element={<AnalyticsPage />} />
                   <Route path="/agents" element={<SettingsPage />} />
                   <Route path="/organization" element={<CompanyPage />} />
+                  <Route path="/profile" element={<ProfilePage />} />
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </Suspense>

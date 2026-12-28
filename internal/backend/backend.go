@@ -32,6 +32,7 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 	fleet.Register(app)
 	routing.RegisterHooks(app)
 	trips.RegisterHooks(app)
+	auth.RegisterHooks(app, cfg)
 	discord := integrations.NewDiscord(cfg.EncryptionKey)
 	runner := jobs.New(app, cfg, discord)
 
@@ -40,6 +41,9 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		// Administrators are created with "server superuser create" instead.
 		se.InstallerFunc = nil
 		if err := applySettings(se.App, cfg); err != nil {
+			return err
+		}
+		if err := auth.ApplyDiscord(se.App, cfg); err != nil {
 			return err
 		}
 		se.Router.Bind(securityHeaders())

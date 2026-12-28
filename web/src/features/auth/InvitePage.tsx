@@ -2,13 +2,14 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button, Check, Input, Loaded, Notice } from "../../components/ui";
-import { call, errorText, pb } from "../../lib/api";
+import { call, errorText, pb, signIn } from "../../lib/api";
 import { useUser } from "../../lib/data";
 import { dateTime } from "../../lib/format";
 import { roleNames } from "../company/roles";
 import type { Role } from "../../types";
 import { Frame } from "./Frame";
-import { signIn } from "./LoginPage";
+import { DiscordButton, Or } from "./DiscordButton";
+import { useServerConfig } from "./LoginPage";
 
 interface Preview {
   companyId: string;
@@ -26,6 +27,7 @@ export function InvitePage() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const preview = useQuery({ queryKey: ["invite", token, user?.id], retry: false, queryFn: () => call<Preview>("POST", "/invitations/preview", { token }) });
+  const config = useServerConfig().data;
   const [share, setShare] = useState(true);
   const [mode, setMode] = useState<"new" | "existing">("new");
   const [name, setName] = useState("");
@@ -71,6 +73,12 @@ export function InvitePage() {
                 <p>You join as {user.name}.</p>
               ) : (
                 <>
+                  {config?.discord && (
+                    <>
+                      <DiscordButton invitation={token} onError={setError} />
+                      <Or />
+                    </>
+                  )}
                   {mode === "new" && <Input label="Your name" hint="Shown next to your vehicle on the map." autoComplete="nickname" required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />}
                   <Input label="E-mail" type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
                   <Input label="Password" type="password" autoComplete={mode === "new" ? "new-password" : "current-password"} minLength={mode === "new" ? 10 : undefined} hint={mode === "new" ? "At least 10 characters." : undefined} required value={password} onChange={(e) => setPassword(e.target.value)} />

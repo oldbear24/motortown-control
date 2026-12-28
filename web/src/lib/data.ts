@@ -89,9 +89,10 @@ export function useNow(): number {
 }
 
 export function useUser() {
-  const token = useSyncExternalStore(
+  // The name is part of the snapshot: it can change while the token stays the same.
+  useSyncExternalStore(
     (notify) => pb.authStore.onChange(notify),
-    () => pb.authStore.token,
+    () => `${pb.authStore.token}\n${pb.authStore.record?.name ?? ""}`,
   );
-  return token && pb.authStore.isValid && pb.authStore.record ? { id: pb.authStore.record.id, name: String(pb.authStore.record.name ?? ""), email: String(pb.authStore.record.email ?? "") } : null;
+  return pb.authStore.isValid && pb.authStore.record ? { id: pb.authStore.record.id, name: String(pb.authStore.record.name ?? ""), email: String(pb.authStore.record.email ?? "") } : null;
 }

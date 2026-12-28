@@ -54,7 +54,13 @@ func TestInvitedPersonRegistersAndShares(t *testing.T) {
 	}
 	// Registration without an invitation is closed by default, on every path.
 	e.Must(403, "POST", api+"/register", "", account)
-	e.Must(403, "POST", records("users"), "", map[string]any{"email": "x@example.test", "password": "a long password", "passwordConfirm": "a long password"})
+	before, _ := e.App.CountRecords("users")
+	if r := e.Call("POST", records("users"), "", map[string]any{"email": "x@example.test", "password": "a long password", "passwordConfirm": "a long password"}); r.Status < 400 {
+		t.Fatalf("direct registration is possible: %s", r.Raw)
+	}
+	if after, _ := e.App.CountRecords("users"); after != before {
+		t.Fatal("a rejected registration created an account")
+	}
 
 	revoked := e.Must(201, "POST", api+"/invitations", owner.Token, map[string]any{"company": company, "role": "viewer", "maxUses": 5})
 	e.Must(204, "POST", api+"/invitations/"+revoked.JSON["id"].(string)+"/revoke", owner.Token, nil)

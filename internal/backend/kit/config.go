@@ -14,16 +14,19 @@ import (
 
 // Config is read from the environment. See .env.example.
 type Config struct {
-	PublicURL          string
-	HTTPAddr           string
-	DataDir            string
-	PublicDir          string
-	EncryptionKey      []byte // nil when not configured: features that need it stay disabled
-	AllowRegistration  bool
-	TrustedProxyHeader string
-	SuperuserIPs       []string
-	BackupCron         string
-	BackupKeep         int
+	PublicURL           string
+	HTTPAddr            string
+	DataDir             string
+	PublicDir           string
+	EncryptionKey       []byte // nil when not configured: features that need it stay disabled
+	AllowRegistration   bool
+	DiscordClientID     string // sign-in with Discord is available when both are set
+	DiscordClientSecret string
+	DiscordSignup       bool // false: Discord accounts need an invitation or an existing account
+	TrustedProxyHeader  string
+	SuperuserIPs        []string
+	BackupCron          string
+	BackupKeep          int
 
 	SampleRetention   time.Duration
 	TrackRetention    time.Duration
@@ -40,7 +43,7 @@ type Config struct {
 func DefaultConfig() Config {
 	return Config{
 		PublicURL: "http://localhost:8090", HTTPAddr: "127.0.0.1:8090", DataDir: "./pb_data", PublicDir: "./web/dist",
-		BackupKeep:      7,
+		BackupKeep: 7, DiscordSignup: true,
 		SampleRetention: 24 * time.Hour, TrackRetention: 30 * 24 * time.Hour,
 		StaleAfter: 5 * time.Second, LostAfter: 15 * time.Second, AgentOfflineAfter: 45 * time.Second,
 		SessionTimeout: 15 * time.Minute, PairingTTL: 10 * time.Minute, InviteTTL: 7 * 24 * time.Hour,
@@ -75,6 +78,11 @@ func ConfigFromEnv() (Config, error) {
 	str("APP_PUBLIC_DIR", &c.PublicDir)
 	str("APP_TRUSTED_PROXY_HEADER", &c.TrustedProxyHeader)
 	str("APP_BACKUP_CRON", &c.BackupCron)
+	str("APP_DISCORD_CLIENT_ID", &c.DiscordClientID)
+	str("APP_DISCORD_CLIENT_SECRET", &c.DiscordClientSecret)
+	if (c.DiscordClientID == "") != (c.DiscordClientSecret == "") {
+		errs = append(errs, errors.New("APP_DISCORD_CLIENT_ID and APP_DISCORD_CLIENT_SECRET must be set together"))
+	}
 	dur("APP_SAMPLE_RETENTION", &c.SampleRetention, time.Hour)
 	dur("APP_TRACK_RETENTION", &c.TrackRetention, 24*time.Hour)
 	dur("APP_STALE_AFTER", &c.StaleAfter, time.Second)
@@ -84,12 +92,14 @@ func ConfigFromEnv() (Config, error) {
 	dur("APP_PAIRING_TTL", &c.PairingTTL, time.Minute)
 	dur("APP_INVITE_TTL", &c.InviteTTL, time.Hour)
 	dur("APP_AGENT_TOKEN_TTL", &c.AgentTokenTTL, 24*time.Hour)
-	if v := os.Getenv("APP_ALLOW_REGISTRATION"); v != "" {
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			errs = append(errs, errors.New("APP_ALLOW_REGISTRATION: expected true or false"))
+	for key, dst := range map[string]*bool{"APP_ALLOW_REGISTRATION": &c.AllowRegistration, "APP_DISCORD_SIGNUP": &c.DiscordSignup} {
+		if v := os.Getenv(key); v != "" {
+			b, err := strconv.ParseBool(v)
+			if err != nil {
+				errs = append(errs, errors.New(key+": expected true or false"))
+			}
+			*dst = b
 		}
-		c.AllowRegistration = b
 	}
 	if v := os.Getenv("APP_BACKUP_KEEP"); v != "" {
 		n, err := strconv.Atoi(v)

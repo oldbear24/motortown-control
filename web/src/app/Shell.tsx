@@ -67,7 +67,9 @@ export function Shell({ children }: { children: ReactNode }) {
         </select>
       </label>
       <div className="flex items-center justify-between gap-2 text-sm">
-        <span className="truncate">{user.name}</span>
+        <NavLink to="/profile" title="My profile" className="min-w-0 truncate font-semibold underline-offset-4 hover:underline">
+          {user.name}
+        </NavLink>
         <button type="button" onClick={() => pb.authStore.clear()} className="shrink-0 rounded px-1.5 py-1 font-semibold underline-offset-4 hover:underline">
           Sign out
         </button>

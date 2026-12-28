@@ -338,6 +338,9 @@ func TestStaticRulesCoverEveryCollection(t *testing.T) {
 			continue
 		}
 		for name, rule := range map[string]*string{"list": c.ListRule, "view": c.ViewRule, "create": c.CreateRule, "update": c.UpdateRule, "delete": c.DeleteRule} {
+			if c.Name == "users" && name == "create" && rule != nil && *rule == `@request.context = "oauth2"` {
+				continue // only the server itself has this context, after Discord confirmed the person
+			}
 			if rule != nil && !strings.Contains(*rule, "@request.auth.id") {
 				t.Errorf("%s: the %s rule does not require a user: %q", c.Name, name, *rule)
 			}

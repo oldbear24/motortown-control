@@ -24,6 +24,7 @@ const (
 type Service struct {
 	cfg     kit.Config
 	version string
+	setup   *setupCode
 	perIP   *kit.Limiter
 	perUser *kit.Limiter
 }
@@ -35,6 +36,9 @@ func Register(se *core.ServeEvent, cfg kit.Config, version string) {
 	g := se.Router.Group(kit.Prefix)
 	g.GET("/config", kit.Handle(s.config))
 	g.POST("/register", kit.Handle(s.register))
+	s.setup = newSetupCode(se.App, cfg.PublicURL)
+	g.POST("/setup", kit.Handle(s.runSetup))
+	g.POST("/superuser/profile", kit.Handle(s.superuserProfile))
 	g.POST("/companies", kit.Handle(s.createCompany))
 	g.POST("/companies/{id}/delete", kit.Handle(s.deleteCompany))
 	g.GET("/companies/{id}/export", kit.Handle(s.exportCompany))
@@ -52,6 +56,8 @@ func (s *Service) config(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]any{
 		"version": s.version, "schemaVersion": protocol.SchemaVersion, "allowRegistration": s.cfg.AllowRegistration,
 		"agentDownload": err == nil, // the container image includes the matching agent
+		"discord":       s.cfg.DiscordClientID != "", "discordSignup": s.cfg.DiscordSignup,
+		"setupNeeded": s.setup.needed(e.App),
 	})
 }
 

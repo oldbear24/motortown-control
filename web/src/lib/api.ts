@@ -1,8 +1,9 @@
-import PocketBase, { ClientResponseError } from "pocketbase";
+import PocketBase, { BaseAuthStore, ClientResponseError, type RecordModel } from "pocketbase";
 
 export const pb = new PocketBase(window.location.origin);
 pb.autoCancellation(false);
 
+const prefix = "/api/fleet/v1";
 const refreshKey = "fleet.session";
 
 /** Renews the sign-in once a day, so that people who use the app stay signed in. */
@@ -17,7 +18,6 @@ export async function keepSignedIn(now = Date.now()): Promise<void> {
   }
 }
 
-const prefix = "/api/fleet/v1";
 
 export class ApiError extends Error {
   constructor(
@@ -44,6 +44,68 @@ async function request(method: string, path: string, body?: unknown): Promise<Re
   const error = (await res.json().catch(() => ({}))) as { code?: string; message?: string; requestId?: string };
   if (res.status === 401 && pb.authStore.isValid && error.code === "unauthorized") pb.authStore.clear();
   throw new ApiError(error.message || `The server answered with status ${res.status}.`, res.status, error.code ?? "", error.requestId ?? "");
+}
+
+interface AuthResponse {
+  token: string;
+  record: RecordModel;
+}
+
+function signedIn(r: AuthResponse): void {
+  localStorage.setItem(refreshKey, String(Date.now()));
+  pb.authStore.save(r.token, r.record);
+}
+
+/** The administrator has to choose a name before a profile can be created. */
+export class ProfileNeeded extends Error {}
+
+/**
+ * Signs in with e-mail and password. Administrators may use the same form: they receive
+ * their ordinary profile, and the administrator token is forgotten at once.
+ */
+export async function signIn(email: string, password: string, profileName?: string): Promise<void> {
+  const identity = email.trim();
+  const wrong = (e: unknown) => e instanceof ClientResponseError && e.status === 400;
+  try {
+    if (profileName === undefined) {
+      signedIn(await pb.collection("users").authWithPassword(identity, password));
+      return;
+    }
+  } catch (e) {
+    if (!wrong(e)) throw e;
+  }
+  const admin = new PocketBase(window.location.origin, new BaseAuthStore());
+  try {
+    await admin.collection("_superusers").authWithPassword(identity, password);
+  } catch (e) {
+    if (wrong(e)) throw new Error("The e-mail address or password is wrong.", { cause: e });
+    if (e instanceof ClientResponseError && e.status === 401) throw new Error("This administrator uses a second factor. Sign in at /_/ and create an ordinary account there.", { cause: e });
+    throw e;
+  }
+  const res = await fetch(`${prefix}/superuser/profile`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${admin.authStore.token}` }, body: JSON.stringify({ name: profileName ?? "" }) });
+  const body = (await res.json()) as AuthResponse & { code?: string; message?: string };
+  if (body.code === "profile_needed") throw new ProfileNeeded();
+  if (!res.ok) throw new Error(body.message ?? "Signing in failed.");
+  signedIn(body);
+}
+
+/** Opens Discord in a small window. The invitation lets a closed server accept a new account. */
+export async function signInWithDiscord(invitation?: string): Promise<void> {
+  signedIn(await pb.collection("users").authWithOAuth2({ provider: "discord", createData: invitation ? { invitation } : {} }));
+}
+
+export async function setUpServer(code: string, account: { email: string; name: string; password: string }): Promise<void> {
+  signedIn(await call<AuthResponse>("POST", "/setup", { code, ...account }));
+}
+
+export interface ServerConfig {
+  version: string;
+  schemaVersion: number;
+  allowRegistration: boolean;
+  agentDownload: boolean;
+  discord: boolean;
+  discordSignup: boolean;
+  setupNeeded: boolean;
 }
 
 export async function call<T = void>(method: string, path: string, body?: unknown): Promise<T> {
