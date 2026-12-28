@@ -13,7 +13,7 @@ Last updated: 2026-12-28. Specification: [`motor-town-claude-implementation-plan
 | 2 – Map, fleet, routes | ✅ | Orientation of the in-game map (request 2) |
 | 3 – Trips, analytics | ✅ | |
 | 4 – Multiplayer | 🟡 | Shared map ✅; public multiplayer run open; live AI data ⛔; dedicated server connector ⬜ |
-| 5 – Release | 🟡 | Image 0.1.0 published, release with the agent is a draft; test on a clean Windows PC, Coolify run, one-hour load test |
+| 5 – Release | 🟡 | Version 0.2.0 is not published yet; test on a clean Windows PC, Coolify run, one-hour load test |
 
 ## Requirement changes since the specification
 
@@ -23,6 +23,9 @@ Last updated: 2026-12-28. Specification: [`motor-town-claude-implementation-plan
 | 2026-12-28 | Coolant temperature is displayed | Live gauge, trip chart, and the game's own overheating flag |
 | 2026-12-28 | Public GitHub repository, builds in GitHub Actions, simple Docker start | Single Compose file; the image includes the Windows agent |
 | 2026-12-28 | The admin page must not open at startup | PocketBase's installer is disabled and tested |
+| 2026-12-28 | The map was empty | It opened at the origin of the game world. It now opens at the vehicles and draws driven roads |
+| 2026-12-28 | Windows app instead of the agent, more telemetry, offline and without registration | [ADR 0005](decisions/0005-windows-app.md) |
+| 2026-12-28 | Discord login; administrators create their profile on the normal login page | [ADR 0006](decisions/0006-signing-in.md) |
 
 ## Telemetry fields
 
@@ -33,7 +36,7 @@ fields were seen and which were not is listed in [telemetry-protocol.md](telemet
 
 | Kind | Fields |
 |---|---|
-| Documented and implemented | Position, direction, speed, RPM, gear, inputs, fuel or battery, coolant temperature, overheating, engine damage, odometer, weights, trailers, speed limit, route distance, autopilot, vehicle key and name, money (opt-in) |
+| Documented and implemented | Position, direction, speed, RPM, gear, inputs, fuel or battery, coolant temperature, overheating, engine damage, odometer, weights, trailers, speed limit, route distance, autopilot, vehicle key and name, money (opt-in), engine output, tyres, brakes, weather, race times |
 | Estimated, labelled as such | Distance from speed when no position exists; route times and income from the user's assumptions |
 | Not in the protocol | Server, player, ownership, payment events, map name, other players, company AI vehicles |
 
@@ -53,12 +56,14 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Isolation of organizations: REST, custom routes, realtime, relations, all roles | Pass |
 | Pairing: expired, replayed, concurrent, guessed codes; revocation, rotation | Pass |
 | Outage, PC shutdown during it, replay without gaps or duplicates | Pass; the outage lasted seconds, not the 30 minutes of the test matrix |
-| Browser tests: two people, invitation, shared map, hiding, routes, trips, phone width | 12 of 12 pass in Chrome, on Windows and in CI |
+| Browser tests: 23, for the website, sign-in, maps and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
-| Tray program: start, pairing data, upload, revocation | Pass on Windows in CI; menu not tested |
+| The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |
+| Upgrade of a 0.1.0 database | Pass as an automated test |
+| Sign-in with Discord | Pass against a simulated Discord. Not tried with a real Discord application |
 | Backup and restore | Pass as an automated test |
-| Load: 10 agents, 20 dashboards | Pass for 40 s; numbers in [architecture.md](architecture.md) |
+| Load: 10 PCs, 20 dashboards | Pass for 40 s; numbers in [architecture.md](architecture.md) |
 | Known vulnerabilities | None in called Go code or npm packages; one low alert without a fix ([security.md](security.md)) |
 
 ## Requests to the project owner
@@ -66,9 +71,10 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 1. **Was the recording made on a public multiplayer server?** If not, please make another one there. Also useful: refuelling, a loaded
    trailer, and leaving and entering a vehicle, with the speed, fuel and coolant temperature that the game shows at one moment.
 2. **Compare the map direction:** drive towards north on the in-game map and note where the arrow points on our map.
-3. **Try the tray program** on your PC. Its start and data path are tested automatically, its menu is not.
-4. Optional: a map image that you may use, and the current dedicated server ReadMe if you run a server.
-5. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
+3. **Try the app** on your PC, including the menu of the icon next to the clock.
+4. **Create the Discord application** ([steps](deployment.md#discord)) and try to sign in.
+5. Optional: a map image that you may use, and the current dedicated server ReadMe if you run a server.
+6. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
 
 ## Deviations from the plan
 

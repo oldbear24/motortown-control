@@ -77,6 +77,12 @@ it knows and ignores a longer tail. Any other major version is rejected.
 | `engineOverheated` | flags2 bit 2 | 1.1 | the game's own warning, no threshold of ours |
 | `speedLimitKmh` | road limit | 1.1 | 0 → null |
 | `aiDriving` | flags2 bit 1 | 1.1 | autopilot of the player's **own** vehicle |
+| `torqueNm`, `powerKw`, `boostBar`, `fuelRateLph`, `motorPowerRatio` | engine values | 1.1 | kWh per hour for electric vehicles |
+| `wheels` | up to 10 wheel records | 1.1 | tyre and brake °C, damage, position, surface while in contact |
+| `weather`, `rainStrength`, `airTempC`, `timeOfDayH` | environment | 1.1 | words instead of numbers |
+| `mission`, `destination`, `turnSignal`, `race` | activity | 1.1 | absent when there is none; 255 becomes "unknown" |
+| `cruiseKmh`, `limiterKmh` | targets | 1.1 | only while active |
+| `accelMs2`, `steering`, `clutch`, `handbrake`, `headlight`, `highBeam`, `ignition` | inputs and state | 1.0/1.1 | none |
 | `moneyBalance` | money | 1.1 | the player's own balance; opt-in, off by default |
 
 A v1.0 packet has no fields from 1.1 or 1.2, so those values are **null**, never zero.

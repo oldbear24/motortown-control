@@ -1,7 +1,9 @@
 # Maps and roads
 
-The project contains no map of the game. Without one, the map shows a coordinate grid in metres, your places and your tracks.
-Import only material that you made or are allowed to use, and enter its source and license. **Do not import images or data
+**The map draws itself:** every road that a member drives appears on it and stays. This is the organization's own data and needs no
+preparation. Roads from hidden positions are not drawn.
+
+The game's own map is not included, because it belongs to its developers. You can add images and road data as well. Import only material that you made or are allowed to use, and enter its source and license. **Do not import images or data
 extracted from the game.**
 
 ## Coordinates
@@ -12,9 +14,11 @@ rotated compared with it.
 
 ## Map image
 
-An owner or administrator adds a PNG, JPEG or WebP image of up to 40 MB under **Agents → Maps and roads** and calibrates it: stop
+An owner or administrator adds a PNG, JPEG or WebP image of up to 40 MB under **App → Maps and roads** and calibrates it: stop
 at a place that you recognize on the image, click it and choose **Use my position**. Repeat this at places that are far apart and
 not on one line.
+
+You can add several images, for example one for each region. All calibrated images are shown together.
 
 | Points | Result |
 |---|---|

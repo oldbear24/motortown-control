@@ -40,6 +40,7 @@ test("the app works without an account", async () => {
 
 test("a drive survives closing the app", async () => {
   app.park();
+  await page.goto("about:blank"); // the page would report the missing program as an error
   await app.stop();
   await page.goto(await app.start());
   await open("Trips");

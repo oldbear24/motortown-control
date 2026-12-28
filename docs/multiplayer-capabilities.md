@@ -16,7 +16,7 @@ Evidence: **D** = official document, **C** = community document, **O** = observe
 
 | Data | Available | How |
 |---|---|---|
-| Other members' position and driving state | Yes, if **they** run a paired agent and share their location | Their own agent uploads it; not taken from the game server |
+| Other members' position and driving state | Yes, if **they** run the connected app and share their location | Their own app uploads it; not taken from the game server |
 | Players outside the organization | No | Out of scope by design |
 
 ## Company AI vehicles

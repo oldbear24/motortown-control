@@ -11,5 +11,8 @@
   and realtime.
 - Custom routes return errors through `kit.Handle` and read bodies with `kit.Decode`.
 - User text is rendered as text only. Conversions between game metres and the map are in `web/src/lib/coords.ts`.
-- Starting the server must never open a browser window.
-- Before committing: `gofmt`, `go vet ./...`, `go test ./...`, and in `web`: `npm run lint`, `npm test`, `npm run build`.
+- Starting the server must never open a browser window, and tests must not show windows. The real window is tested in CI.
+- `internal/shared/drive` decides what a trip is, for the server and the app. Local data of the app must survive every update.
+- A new sample field needs a new `SchemaVersion`: servers reject unknown fields, and apps do not send to older servers.
+- Before committing: `gofmt`, `go vet ./...`, `go test ./...`, and in `web`: `npm run lint`, `npm test`, `npm run build`,
+  `npm run build:app`.

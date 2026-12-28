@@ -9,7 +9,18 @@ instead of `latest`. To build from a local copy instead: `FLEET_SOURCE=.. docker
 Data is in the volume `motortown-fleet_data`, mounted at `/app/pb_data`. The process runs as user 65532. If you use a
 directory instead of a volume, for example on Unraid, give it to that user first: `chown -R 65532:65532 /mnt/user/appdata/motortown`.
 
-Instead of opening registration, you can create the first account on the command line:
+## First start
+
+While no administrator exists, the server writes a setup link into its log at every start:
+
+```sh
+docker compose logs fleet
+```
+
+Open it to create the administrator together with your normal profile. The link stops working once an administrator exists. If the
+address in the link is wrong, set `APP_PUBLIC_URL`, or open `/setup` on your address and enter the part after `#`.
+
+More accounts come from invitation links, from Discord, from open registration (`APP_ALLOW_REGISTRATION=true`) or from:
 
 ```sh
 docker compose exec fleet /app/server create-user you@example.com "Your name"
@@ -20,6 +31,15 @@ If somebody forgets their password, set a new one:
 ```sh
 docker compose exec fleet /app/server reset-password you@example.com
 ```
+
+## Discord
+
+1. Open <https://discord.com/developers/applications>, create an application and open **OAuth2**.
+2. Under **Redirects**, add `https://YOUR-DOMAIN/api/oauth2-redirect`.
+3. Set `APP_DISCORD_CLIENT_ID` and `APP_DISCORD_CLIENT_SECRET` to the two values of that page and restart the server.
+
+By default, everybody with a Discord account can then sign in and create an own organization. They see nothing of yours without an
+invitation. Set `APP_DISCORD_SIGNUP=false` to allow new accounts only with an invitation link.
 
 ## HTTPS
 
@@ -36,7 +56,8 @@ limit; with it but without a proxy, visitors can evade the limits.
 
 ## Administration
 
-The application needs no administrator. To use PocketBase's administration UI at `/_/`:
+The administrator from the setup can also open PocketBase's administration UI at `/_/`. On the normal login page, the same login
+opens your profile. More administrators are created there or with:
 
 ```sh
 docker compose exec fleet /app/server superuser upsert admin@example.com 'a long password'

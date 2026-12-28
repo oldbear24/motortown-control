@@ -9,15 +9,15 @@ Use [compose.coolify.yaml](compose.coolify.yaml), not `compose.yaml`: that one p
    - **Pasted:** a new Docker Compose resource with the content of the file.
 2. Give the service `fleet` the domain `https://your-domain:8090`. The number tells the proxy the internal port. People open
    `https://your-domain`.
-3. Environment variables:
+3. Environment variables, all optional:
 
    | Name | Value |
    |---|---|
-   | `APP_ALLOW_REGISTRATION` | `true` until your account exists, then `false` |
-   | `APP_ENCRYPTION_KEY` | Optional, for Discord alerts: output of `openssl rand -hex 32` |
+   | `APP_DISCORD_CLIENT_ID`, `APP_DISCORD_CLIENT_SECRET` | For signing in with Discord, see [deployment](../docs/deployment.md#discord) |
+   | `APP_ENCRYPTION_KEY` | For Discord alerts: output of `openssl rand -hex 32` |
 
-4. Deploy, open the domain, and create your account and organization. Then set `APP_ALLOW_REGISTRATION` to `false` and deploy again.
-   People you invite can still register.
+4. Deploy and open **Logs**. The server writes a setup link there. Open it to create the administrator, which is also your normal
+   account. If the link shows another address, open `https://your-domain/setup` and enter the part after `#`.
 
 The data is in the volume `data`. Do not delete it with the resource, and never run two copies on it. To update, deploy again with
 the option to pull the latest image, or set `FLEET_VERSION` to a fixed version.

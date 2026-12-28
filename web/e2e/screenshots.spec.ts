@@ -1,5 +1,5 @@
 import { type Page, test } from "@playwright/test";
-import { TestAgent } from "./agent";
+import { TestAgent, TestApp } from "./agent";
 
 // Creates the pictures in docs/images. Run: SCREENSHOTS=1 npx playwright test screenshots
 test.skip(!process.env.SCREENSHOTS, "only on request");
@@ -19,7 +19,11 @@ async function join(page: Page, agent: TestAgent, pc: string, vehicle: number) {
 
 test("screenshots of the demo", async ({ browser }) => {
   const agents = [new TestAgent(), new TestAgent(), new TestAgent()];
+  const app = new TestApp(43_371);
   try {
+    const desktop = await (await browser.newContext({ viewport: { width: 1200, height: 800 }, colorScheme: "light" })).newPage();
+    await desktop.goto(await app.start());
+    app.drive(2);
     const context = await browser.newContext({ viewport: { width: 1360, height: 850 }, colorScheme: "light" });
     const page = await context.newPage();
     await page.goto("/");
@@ -47,7 +51,10 @@ test("screenshots of the demo", async ({ browser }) => {
       await join(other, agents[i] as TestAgent, `${name.split(" ")[0]} PC`, i);
       await other.close();
     }
-    await page.waitForTimeout(75_000); // let charts, trips and the engine temperature develop
+    await page.waitForTimeout(20_000);
+    await desktop.screenshot({ path: `${out}/app.png` });
+    app.park();
+    await page.waitForTimeout(55_000); // let charts, trips and the engine temperature develop
     const shot = async (path: string, name: string) => {
       await page.goto(path);
       await page.waitForTimeout(2500);
@@ -73,6 +80,7 @@ test("screenshots of the demo", async ({ browser }) => {
     await shot("/map", "phone-map");
     await shot("/driving", "phone-driving");
   } finally {
+    await app.dispose();
     await Promise.all(agents.map((a) => a.dispose()));
   }
 });

@@ -141,6 +141,12 @@ func TestLoad(t *testing.T) {
 			defer tick.Stop()
 			for seq := int64(1); ctx.Err() == nil; seq++ {
 				b := testutil.Batch("session-0001", 1, seq, 1, time.Now(), protocol.SourceNativeUDP)
+				// As much detail as the app sends for a truck with three axles.
+				b.Samples[0].TorqueNm, b.Samples[0].PowerKw, b.Samples[0].FuelRateLph = protocol.Ptr(1200.0), protocol.Ptr(210.5), protocol.Ptr(420.5)
+				b.Samples[0].Weather, b.Samples[0].TimeOfDayH, b.Samples[0].CoolantTempC = "sunny", protocol.Ptr(13.25), protocol.Ptr(88.5)
+				for w := range 6 {
+					b.Samples[0].Wheels = append(b.Samples[0].Wheels, protocol.Wheel{ForwardM: 4.75 - 2*float64(w/2), RightM: float64(w%2*2 - 1), TireTempC: 78, BrakeTempC: 210, Damage: 0.125, Surface: "asphalt"})
+				}
 				start := time.Now()
 				sent.Store(a.ID+"/"+strconv.FormatInt(seq, 10), start)
 				if r := e.Call("POST", api+"/agents/telemetry", a.Token, b); r.Status != 200 {

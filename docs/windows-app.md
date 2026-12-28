@@ -1,0 +1,76 @@
+# The Windows app
+
+`MotorTownFleet.exe` shows the game's telemetry, records your drives and draws a map of the roads you have driven. It needs no
+account and no internet connection. You can connect it to an organization at any time; earlier drives are sent then.
+
+You need Windows 10 or 11 (64-bit). Windows 11 includes the WebView2 component for the window; on Windows 10, the app offers to
+install it if it is missing. Administrator rights are not needed.
+
+## Start
+
+1. Download `MotorTownFleet.exe` from your server (**App → Connect my PC**) or from the project's
+   [releases](https://github.com/oldbear24/motortown-control/releases), put it into a folder of your choice and start it. The program
+   is not signed, so Windows SmartScreen may ask. Compare the checksum with `SHA256SUMS` when in doubt.
+2. In the game, open **Options → Gameplay**:
+
+   | Setting | Value |
+   |---|---|
+   | Enable Telemetry Output | On |
+   | Telemetry Output Format | Motor Town v1 |
+   | Telemetry Target Address | 127.0.0.1 |
+   | Telemetry Port | 33330 |
+
+3. Take the driver's seat. The values appear at once, and a trip is recorded after 100 metres.
+
+Closing the window does not stop the recording. The app stays in the notification area next to the clock; its icon tells the state
+and has the menu item **Quit**.
+
+## Connect to an organization
+
+Open **Connection**, enter the address of the website and choose **Sign in with the browser**. Sign in there, for example with
+Discord, choose or create an organization and select **Connect this PC**. The app never sees your password.
+
+If you keep **Also send my earlier trips** selected, drives of the last 30 days are uploaded as well. Without a connection to the
+server, the app keeps recording and catches up later. **Disconnect** returns to recording on this PC only.
+
+## If nothing appears
+
+| What you see | What to do |
+|---|---|
+| Waiting for the game | Telemetry is on, address and port match, and you are **driving**. Walking and riding along send nothing |
+| The game sends data in another format | Select "Motor Town v1", not the Forza-compatible format |
+| Another program uses this port | Quit it, or set another port in the app under **Connection** and in the game |
+| Server not reachable | Nothing is lost. Drives are sent as soon as the server answers |
+| Access was revoked | Disconnect and connect again |
+| Server must be updated | The server is older than the app. Drives stay on your PC until its operator updates it |
+
+## Privacy
+
+Everything is stored in `%LOCALAPPDATA%\MotorTownFleetAgent`. Without a connection, nothing leaves your PC. With one, the app sends
+one sample per second with the values listed in [telemetry-protocol.md](telemetry-protocol.md); your money balance is left out unless
+you turn it on. The access key is encrypted for your Windows user. The app does not read or change the game, its files or its memory.
+
+Detailed samples are kept for 30 days or up to 500 MB (about 100 hours); trips, tracks and the map stay until you delete them.
+
+## Coming from agent 0.1.0
+
+Quit the old agent, delete `agent.exe` and `MotorTownFleetAgent.exe`, and start the app. It takes over the connection and drives
+that were not sent yet. If you had turned on the start at login, turn it on again in the app.
+
+## Removing it
+
+Choose **Disconnect** if the app is connected, turn off **Start with Windows**, quit it and delete the program. To delete your
+recorded drives too, delete the folder named above.
+
+## Command line
+
+`agent.exe` is a separate tool for diagnostics. It uses the same data, so quit the app first.
+
+| Command | Purpose |
+|---|---|
+| `agent doctor` | Checks settings, connection, clock and telemetry; `--export` writes a report without personal data |
+| `agent capture --out FILE` | Records raw packets for checking the protocol. The file stays on your PC |
+| `agent run`, `agent pair`, `agent unpair`, `agent status` | The app's functions without a window |
+| `agent set allow-lan on` | Receives telemetry from another PC in your network |
+
+`MotorTownFleet.exe --demo` simulates a drive. It has its own data and can only be connected to a demo organization.

@@ -51,6 +51,8 @@ test("a user signs in and creates an organization", async () => {
   await expect(olga.getByText("This server has no administrator yet.")).toBeVisible();
   await olga.getByLabel("Password").fill("owner test password");
   await olga.getByRole("button", { name: "Sign in" }).click();
+  await olga.getByRole("button", { name: "Sign out" }).waitFor();
+  await olga.goto("/welcome"); // she may have an organization from another test already
   await olga.getByLabel("Organization name").fill("Lomnice Transport");
   await olga.getByLabel("Make it a demo").check();
   await olga.getByRole("button", { name: "Create organization" }).click();

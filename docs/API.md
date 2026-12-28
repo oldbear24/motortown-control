@@ -11,6 +11,8 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 |---|---|---|
 | GET `/health`, `/config` | Everybody | Health; version and enabled features |
 | POST `/register` | Everybody, if enabled | Create an account |
+| POST `/setup` | Holder of the setup code | First administrator and profile |
+| POST `/superuser/profile` | Superuser | Sign in as the own ordinary profile |
 | POST `/companies` | User | Create an organization |
 | GET `/companies/{id}/export` | Owner, administrator | All data as JSON |
 | POST `/companies/{id}/delete` | Owner | Delete; needs `confirmName` |
@@ -22,6 +24,9 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 | POST `/agents/revoke` | Owner, administrator, agent's user | Revoke an agent |
 | POST `/agents/pair` | Holder of a code | Enroll; returns the credential once |
 | POST `/agents/heartbeat`, `/telemetry`, `/rotate`, `/unpair` | Agent | State, samples, new credential, give up access |
+| GET `/agents/team`, `/agents/driven?after=` | Agent | Live state and driven roads of its organization |
+| GET `/map/driven?company=&after=` | Member | Driven roads as `x1, y1, x2, y2`; `cursor` loads only new ones |
+| POST `/map/driven/clear` | Owner, administrator | Clear the driven roads |
 | GET `/capabilities?company=` | Member | Available data, thresholds, retention, server time |
 | GET `/live/history?agent=&minutes=` | Member | Detailed samples of up to 60 minutes |
 | POST `/sessions/{id}/vehicle` | Driver, dispatcher and above | Link a session to a fleet vehicle |
@@ -42,13 +47,14 @@ Up to 200 samples and 512 KB. Types: [`internal/shared/protocol`](../internal/sh
 
 ```json
 {
-  "schemaVersion": 1, "batchId": "uuid", "agentSessionId": "uuid", "sessionOrdinal": 12,
+  "schemaVersion": 2, "batchId": "uuid", "agentSessionId": "uuid", "sessionOrdinal": 12,
   "sentAt": "2026-12-28T15:00:01Z", "sessionEnded": false,
   "samples": [{ "sequence": 1, "capturedAt": "2026-12-28T15:00:00Z", "source": "native_udp", "speedKmh": 72.0,
                 "coolantTempC": 91.5, "fuelL": null, "position": { "x": 123.45, "y": -60.0, "z": 1.0 }, "isDriving": true }]
 }
 ```
 
-Distances are metres, `null` means not available. The answer
+Schema 2 added the engine, wheel, weather and race values; version 1 is still accepted. Samples may be as old as `maxAgeHours` in
+`/config`. Distances are metres, `null` means not available. The answer
 `{"accepted": 1, "duplicates": 0, "rejected": 0, "highestSequence": 1, …}` means that the batch is stored durably. Agents
 repeat a batch after `429`, `5xx` and connection failures, and drop it after other `4xx` answers.

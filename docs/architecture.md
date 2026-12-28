@@ -2,13 +2,14 @@
 
 ```mermaid
 flowchart LR
-  G[Motor Town] -->|UDP 127.0.0.1:33330| A[Windows agent]
+  G[Motor Town] -->|UDP 127.0.0.1:33330| A[Windows app]
+  A --> L[(Local SQLite)]
   A -->|HTTPS, 1 sample per second| S[Go server with embedded PocketBase]
   S --> D[(SQLite)]
   S -->|REST and SSE| B[Browser]
 ```
 
-One process and one SQLite writer. The agent only makes outgoing connections. PocketBase provides accounts, access rules,
+One server process and one SQLite writer. The app works without the server and only makes outgoing connections. PocketBase provides accounts, access rules,
 collections and realtime; Go code adds what needs a transaction or a calculation.
 
 ## Server (`internal/backend`)
@@ -42,20 +43,25 @@ method is stored. Jumps that are impossible at the reported speed are not counte
 Tracks are thinned to points at least 5 s and 5 m apart. They replace the per-minute rollups suggested by the plan: they
 carry the same measures at a finer resolution and also feed the charts.
 
-## Agent (`internal/agent`)
+## Windows app (`cmd/app`, `internal/agent`)
 
-UDP receive → decode → sample and session → queue → upload, each in its own goroutine with a bounded queue. While the server
-is reachable, samples stay in memory. When it is not, they are written to disk in files of 15, up to 50 MB or 20 hours; then
-the oldest are dropped and counted. Samples carry the time of the game's own clock, so a busy PC that
-reads packets late does not distort speed or distance. A session ends after 2 minutes of silence, a vehicle change, a game restart or 12 hours.
+UDP receive → decode → sample and session → local database, each step with a bounded queue. `runner.Engine` works the same with and
+without a connection. While connected, it uploads from the database: the open drive first, then older ones in order. `ui` is the
+interface for the window, `store` the database. `cmd/agent` is the same engine on the command line.
+
+Samples carry the time of the game's own clock, so a busy PC that reads packets late does not distort speed or distance. A session ends
+after 2 minutes of silence, a vehicle change, a game restart or 12 hours.
+
+Trips, tracks and roads are calculated by `internal/shared/drive`, which the server uses too.
 
 ## Web (`web/src`)
 
 React with TanStack Query. `lib/data.ts` loads a collection once and applies realtime events to it, and reloads after a
-reconnect. Ages are calculated with the server's clock. `features/map/worldMap.ts` contains all Leaflet code.
+reconnect. Ages are calculated with the server's clock. `features/map/worldMap.ts` contains all Leaflet code. `src/desktop` is the
+interface of the Windows app and shares these components.
 
 ## Capacity
 
-Measured on the development PC with `make load` (40 s, 2026-12-28): 10 agents at 1 Hz and 20 dashboards. All 8,020 updates
-arrived; median 9 ms, 95 % within 63 ms, slowest 457 ms. The database grows by about 1.2 KB per sample, or about 1 GB if ten
+Measured on the development PC with `make load` (40 s, 2026-12-28): 10 PCs at 1 Hz with full tyre data and 20 dashboards. All 8,000
+updates arrived; median 22 ms, 95 % within 231 ms, slowest 904 ms. The database grows by about 2.3 KB per sample, or about 2 GB if ten
 people drove for 24 hours, which is also where the default retention stops it. The one-hour run of the test matrix is open.
