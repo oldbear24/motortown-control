@@ -1,0 +1,266 @@
+import L from "leaflet";
+import { applyAffine, fromLatLng, headingToCss, imageMatrix, toLatLng } from "../../lib/coords";
+import type { Affine, MapPoint, Position } from "../../types";
+
+export type XY = { x: number; y: number };
+
+export interface VehicleMarker {
+  id: string;
+  name: string;
+  detail: string;
+  position: Position;
+  headingDeg: number | null;
+  current: boolean;
+  own: boolean;
+}
+
+const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+/** Background grid in game metres, so distances can be read without any map image. */
+const Grid = L.GridLayer.extend({
+  createTile(this: L.GridLayer, coords: L.Coords) {
+    const tile = document.createElement("canvas");
+    const size = this.getTileSize();
+    tile.width = size.x;
+    tile.height = size.y;
+    const ctx = tile.getContext("2d");
+    if (!ctx) return tile;
+    const scale = 2 ** coords.z; // pixels per metre
+    const step = gridStep(scale);
+    ctx.strokeStyle = css("--line");
+    ctx.lineWidth = 1;
+    const left = (coords.x * size.x) / scale;
+    const top = (coords.y * size.y) / scale;
+    ctx.beginPath();
+    for (let x = Math.ceil(left / step) * step; x < left + size.x / scale; x += step) {
+      const px = Math.round((x - left) * scale) + 0.5;
+      ctx.moveTo(px, 0);
+      ctx.lineTo(px, size.y);
+    }
+    for (let y = Math.ceil(top / step) * step; y < top + size.y / scale; y += step) {
+      const py = Math.round((y - top) * scale) + 0.5;
+      ctx.moveTo(0, py);
+      ctx.lineTo(size.x, py);
+    }
+    ctx.stroke();
+    return tile;
+  },
+});
+
+export function gridStep(pixelsPerMetre: number): number {
+  const wanted = 90 / pixelsPerMetre;
+  const power = 10 ** Math.floor(Math.log10(wanted));
+  return [1, 2, 5, 10].map((f) => f * power).find((s) => s >= wanted) ?? 10 * power;
+}
+
+/** An image placed with an arbitrary affine transform. Leaflet only supports aligned ones. */
+class WorldImage extends L.Layer {
+  private img: HTMLImageElement | null = null;
+  private world: L.Map | null = null;
+
+  constructor(
+    private readonly url: string,
+    private readonly w: number,
+    private readonly h: number,
+    private readonly transform: Affine,
+    private readonly credit: string,
+  ) {
+    super();
+  }
+  override onAdd(map: L.Map): this {
+    this.world = map;
+    this.img = L.DomUtil.create("img", "world-image leaflet-zoom-hide", map.getPanes().tilePane);
+    this.img.alt = "";
+    this.img.src = this.url;
+    map.on("zoomend viewreset", this.update, this);
+    this.update();
+    return this;
+  }
+  override onRemove(map: L.Map): this {
+    this.img?.remove();
+    map.off("zoomend viewreset", this.update, this);
+    this.img = this.world = null;
+    return this;
+  }
+  /** Leaflet inserts attributions as HTML, so user text is escaped here. */
+  override getAttribution(): string {
+    return escapeHtml(this.credit);
+  }
+  private update(): void {
+    const map = this.world;
+    if (!this.img || !map) return;
+    const at = (px: number, py: number) => {
+      const p = applyAffine(this.transform, px, py);
+      return map.latLngToLayerPoint(toLatLng(p.x, p.y));
+    };
+    this.img.style.transform = imageMatrix(this.w, this.h, at(0, 0), at(this.w, 0), at(0, this.h));
+  }
+}
+
+const pointGlyph: Record<MapPoint["type"], string> = { depot: "D", bus_stop: "B", delivery: "C", fuel: "F", garage: "G", taxi: "T", landmark: "L", other: "•" };
+
+/** All drawing on the Leaflet map. React components only pass data in. */
+export class WorldMap {
+  readonly map: L.Map;
+  private markers = new Map<string, L.Marker>();
+  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
+  private grid = new (Grid as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({ minZoom: -8, maxZoom: 3, noWrap: true });
+  private resize: ResizeObserver;
+  onClick: ((p: XY) => void) | null = null;
+  /** When set, clicking a place reports it instead of showing its name. */
+  onPlace: ((p: MapPoint) => void) | null = null;
+
+  constructor(element: HTMLElement) {
+    this.map = L.map(element, { crs: L.CRS.Simple, minZoom: -8, maxZoom: 3, zoomSnap: 0.25, zoomDelta: 0.75, attributionControl: false, zoomControl: false, center: [0, 0], zoom: -3 });
+    L.control.zoom({ position: "bottomright" }).addTo(this.map);
+    L.control.scale({ position: "bottomleft", imperial: false }).addTo(this.map);
+    L.control.attribution({ position: "bottomleft", prefix: false }).addTo(this.map);
+    this.grid.addTo(this.map);
+    for (const g of Object.values(this.groups)) g.addTo(this.map);
+    this.map.on("click", (e) => this.onClick?.(fromLatLng(e.latlng)));
+    this.resize = new ResizeObserver(() => this.map.invalidateSize({ animate: false }));
+    this.resize.observe(element);
+    window.addEventListener("themechange", this.redraw);
+  }
+
+  private redraw = () => void this.grid.redraw();
+
+  destroy(): void {
+    window.removeEventListener("themechange", this.redraw);
+    this.resize.disconnect();
+    this.map.remove();
+  }
+
+  fit(points: XY[], maxZoom = -1): void {
+    if (!points.length) return;
+    this.map.fitBounds(L.latLngBounds(points.map((p) => toLatLng(p.x, p.y))).pad(0.12), { maxZoom, animate: false });
+  }
+
+  /** Distance between two places on the screen, in pixels. */
+  pixels(a: XY, b: XY): number {
+    return this.map.latLngToContainerPoint(toLatLng(a.x, a.y)).distanceTo(this.map.latLngToContainerPoint(toLatLng(b.x, b.y)));
+  }
+
+  panTo(p: XY): void {
+    this.map.panTo(toLatLng(p.x, p.y), { animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches });
+  }
+
+  setImage(image: { url: string; width: number; height: number; transform: Affine; attribution: string } | null): void {
+    this.groups.image.clearLayers();
+    if (!image) return;
+    this.groups.image.addLayer(new WorldImage(image.url, image.width, image.height, image.transform, image.attribution));
+  }
+
+  setRoads(lines: [number, number, number, number][]): void {
+    this.groups.roads.clearLayers();
+    if (lines.length) L.polyline(lines.map(([a, b, c, d]) => [toLatLng(a, b), toLatLng(c, d)]), { color: "var(--road)", weight: 5, interactive: false }).addTo(this.groups.roads);
+  }
+
+  setPoints(points: MapPoint[]): void {
+    this.groups.points.clearLayers();
+    for (const p of points) {
+      const el = document.createElement("div");
+      el.className = "stop-marker";
+      el.style.cssText = "width:22px;height:22px;border-width:2px;border-radius:5px;border-color:#51606b";
+      el.textContent = pointGlyph[p.type];
+      L.marker(toLatLng(p.x, p.y), { icon: L.divIcon({ html: el, className: "", iconSize: [22, 22] }), title: p.label, alt: p.label, keyboard: false })
+        .on("click", (e) => (this.onPlace ? this.onPlace(p) : L.popup().setLatLng((e as L.LeafletMouseEvent).latlng).setContent(text(p.label)).openOn(this.map)))
+        .addTo(this.groups.points);
+    }
+  }
+
+  /** Parts are separate lines: a hole in the data is never drawn as if it had been driven. */
+  setTrail(parts: XY[][]): void {
+    this.groups.trail.clearLayers();
+    for (const part of parts) {
+      const line = part.map((p) => toLatLng(p.x, p.y));
+      L.polyline(line, { color: "var(--surface)", weight: 7, opacity: 0.9, interactive: false }).addTo(this.groups.trail);
+      L.polyline(line, { color: "var(--series-1)", weight: 3.5, interactive: false }).addTo(this.groups.trail);
+    }
+  }
+
+  setRoute(stops: XY[], legs: { method: string; coordinates: [number, number][] | null }[], selected: number | null, onSelect?: (i: number) => void, onMove?: (i: number, p: XY) => void): void {
+    this.groups.route.clearLayers();
+    for (const leg of legs) {
+      if (!leg.coordinates) continue;
+      const road = leg.method === "road_graph";
+      // A dashed line is only a direction, a solid one follows known roads.
+      L.polyline(leg.coordinates.map(([x, y]) => toLatLng(x, y)), { color: "var(--sign)", weight: road ? 5 : 3, dashArray: road ? undefined : "2 9", lineCap: "round", interactive: false }).addTo(this.groups.route);
+    }
+    stops.forEach((s, i) => {
+      const el = document.createElement("div");
+      el.className = "stop-marker";
+      el.style.cssText = `width:28px;height:28px;${i === selected ? "background:#f2a600" : ""}`;
+      el.textContent = String(i + 1);
+      const m = L.marker(toLatLng(s.x, s.y), { icon: L.divIcon({ html: el, className: "", iconSize: [28, 28] }), draggable: !!onMove, title: `Stop ${i + 1}`, alt: `Stop ${i + 1}` }).addTo(this.groups.route);
+      if (onSelect) m.on("click", () => onSelect(i));
+      if (onMove) m.on("dragend", () => onMove(i, fromLatLng(m.getLatLng())));
+    });
+  }
+
+  setVehicles(list: VehicleMarker[], onSelect?: (id: string) => void): void {
+    const seen = new Set<string>();
+    for (const v of list) {
+      seen.add(v.id);
+      let m = this.markers.get(v.id);
+      if (!m) {
+        m = L.marker(toLatLng(v.position.x, v.position.y), { icon: L.divIcon({ html: vehicleElement(), className: "vehicle-marker", iconSize: undefined }), riseOnHover: true }).addTo(this.groups.vehicles);
+        if (onSelect) m.on("click", () => onSelect(v.id));
+        this.markers.set(v.id, m);
+      }
+      m.setLatLng(toLatLng(v.position.x, v.position.y));
+      m.setZIndexOffset(v.own ? 1000 : v.current ? 500 : 0);
+      const el = m.getElement();
+      if (el) paintVehicle(el, v);
+    }
+    for (const [id, m] of this.markers)
+      if (!seen.has(id)) {
+        m.remove();
+        this.markers.delete(id);
+      }
+  }
+}
+
+function escapeHtml(s: string): string {
+  const el = document.createElement("span");
+  el.textContent = s;
+  return el.innerHTML;
+}
+
+function text(s: string): HTMLElement {
+  const el = document.createElement("span");
+  el.textContent = s;
+  return el;
+}
+
+function vehicleElement(): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.style.display = "contents";
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "-15 -15 30 30");
+  svg.setAttribute("class", "arrow");
+  svg.appendChild(document.createElementNS(ns, "path"));
+  const plate = document.createElement("div");
+  plate.className = "plate";
+  plate.append(document.createElement("span"), document.createElement("small"));
+  wrap.append(svg, plate);
+  return wrap;
+}
+
+function paintVehicle(el: HTMLElement, v: VehicleMarker): void {
+  el.classList.toggle("old", !v.current);
+  el.setAttribute("aria-label", `${v.name}, ${v.detail}`);
+  const path = el.querySelector("path");
+  if (path) {
+    path.setAttribute("d", v.headingDeg === null ? "M0-9a9 9 0 1 0 .01 0z" : "M13 0-9 9.500-4 0-9-9.500z");
+    path.setAttribute("transform", `rotate(${v.headingDeg === null ? 0 : headingToCss(v.headingDeg)})`);
+    path.setAttribute("fill", v.own ? "#f2a600" : "#0b5cad");
+    path.setAttribute("stroke", v.own ? "#17232d" : "#fff");
+    path.setAttribute("stroke-width", "2");
+    path.setAttribute("stroke-linejoin", "round");
+  }
+  const [name, detail] = [el.querySelector(".plate span"), el.querySelector("small")];
+  if (name) name.textContent = v.name;
+  if (detail) detail.textContent = v.detail;
+}

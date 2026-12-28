@@ -1,0 +1,111 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useApp } from "../../app/context";
+import { TimeChart } from "../../components/charts";
+import { Button, Input, Loaded, Notice, Page, Panel, TextArea, useFeedback } from "../../components/ui";
+import { call, pb } from "../../lib/api";
+import { UNAVAILABLE, dateTime, distance, duration, num, withUnit } from "../../lib/format";
+import type { TrackPoint, Trip } from "../../types";
+import { WorldMapView, useWorldMap } from "../map/WorldMapView";
+import { useMapLayers } from "../map/useMapLayers";
+import { parseOptional } from "../routes/stops";
+import { methodText, segments } from "./track";
+
+export default function TripPage() {
+  const { id = "" } = useParams();
+  const trip = useQuery({ queryKey: ["trip", id], queryFn: () => pb.collection("trips").getOne<Trip>(id), refetchInterval: (q) => (q.state.data?.state === "active" ? 15_000 : false) });
+  return <Loaded query={trip}>{(t) => <Details key={t.id} trip={t} />}</Loaded>;
+}
+
+function Details({ trip }: { trip: Trip }) {
+  const { company, user, can, memberName } = useApp();
+  const { say, fail, confirm } = useFeedback();
+  const navigate = useNavigate();
+  const client = useQueryClient();
+  const [map, setMap] = useWorldMap();
+  useMapLayers(map, { places: true, roads: true }, false);
+  const track = useQuery({ queryKey: ["track", trip.id, trip.updated], placeholderData: (old) => old, queryFn: () => call<{ points: TrackPoint[]; pointsExpired: boolean }>("GET", `/trips/${trip.id}/track`) });
+  const parts = useMemo(() => segments(track.data?.points ?? []), [track.data]);
+  useEffect(() => {
+    map?.setTrail(parts);
+    if (parts.length) map?.fit(parts.flat(), 0);
+  }, [map, parts]);
+  const series = (pick: (p: TrackPoint) => number | null) => (track.data?.points ?? []).map((p) => ({ at: Date.parse(p.at), value: pick(p) }));
+  const [form, setForm] = useState({ earnings: trip.earnings === null ? "" : String(trip.earnings), costs: trip.costs === null ? "" : String(trip.costs), notes: trip.notes });
+  const [busy, setBusy] = useState(false);
+  const mine = trip.driver === user.id;
+  const save = async () => {
+    setBusy(true);
+    try {
+      await call("PATCH", `/trips/${trip.id}`, { earnings: parseOptional(form.earnings), costs: parseOptional(form.costs), notes: form.notes });
+      await client.invalidateQueries({ queryKey: ["trip", trip.id] });
+      say("Trip saved");
+    } catch (e) {
+      fail(e);
+    }
+    setBusy(false);
+  };
+  const remove = async () => {
+    if (!(await confirm({ title: "Delete this trip?", body: "The summary and the recorded track are deleted for everybody. This cannot be undone.", action: "Delete trip" }))) return;
+    try {
+      await pb.collection("trips").delete(trip.id);
+      say("Trip deleted");
+      navigate("/trips");
+    } catch (e) {
+      fail(e);
+    }
+  };
+  const q = trip.quality;
+  const remarks = [
+    trip.distanceMethod === "speed_estimate" && "The distance is estimated from the speed, because no positions were available.",
+    q && q.gapSeconds > 0 && `Data is missing for ${duration(q.gapSeconds)}.`,
+    q && q.positionJumps > 0 && `${q.positionJumps} position jumps, such as a respawn or tow, were not counted as distance.`,
+    q && q.refuels > 0 && `Refuelled ${q.refuels} times. This is not counted as negative consumption.`,
+    q && q.fuelAnomalies > 0 && "A sudden drop of the fuel level was not counted as consumption.",
+  ].filter(Boolean);
+
+  return (
+    <Page title={`Trip of ${memberName(trip.driver)}`} intro={dateTime(trip.startedAt.replace(" ", "T"), company.timezone)} actions={<Link to="/trips" className="font-semibold text-sign underline">All trips</Link>}>
+      <div className="h-80 overflow-hidden rounded-lg border border-line sm:h-96">
+        <WorldMapView onReady={setMap} label="Map with the recorded track" />
+      </div>
+      {track.data?.pointsExpired && <Notice tone="info">The detailed track was removed after the retention period. The summary is kept.</Notice>}
+      <Panel>
+        <dl className="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-4 [&_dd]:text-xl [&_dd]:font-bold [&_dt]:text-sm [&_dt]:text-soft">
+          <div><dt>Distance</dt><dd>{distance(trip.distanceM)}</dd><p className="text-sm text-soft">{methodText[trip.distanceMethod]}</p></div>
+          <div><dt>Duration</dt><dd>{duration(trip.durationS)}</dd><p className="text-sm text-soft">{duration(trip.movingS)} moving</p></div>
+          <div><dt>Average while moving</dt><dd>{withUnit(trip.avgMovingSpeedKmh, "km/h")}</dd><p className="text-sm text-soft">Highest {withUnit(trip.maxSpeedKmh, "km/h")}</p></div>
+          <div><dt>{trip.energyUsedKwh !== null ? "Energy used" : "Fuel used"}</dt><dd>{trip.energyUsedKwh !== null ? withUnit(trip.energyUsedKwh, "kWh", 1) : withUnit(trip.fuelUsedL, "L", 1)}</dd></div>
+        </dl>
+        {remarks.length > 0 && <ul className="mt-4 grid gap-1 border-t border-line pt-3 text-sm text-soft">{remarks.map((r) => <li key={String(r)}>{r}</li>)}</ul>}
+      </Panel>
+      <Panel title="During the trip">
+        <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
+          <TimeChart title="Speed" unit="km/h" points={series((p) => p.metrics.speedKmh)} />
+          <TimeChart title="Coolant temperature" unit="°C" decimals={1} points={series((p) => p.metrics.coolantTempC ?? null)} />
+          <TimeChart title="Fuel" unit="%" decimals={1} points={series((p) => p.metrics.fuelPercent)} />
+          <TimeChart title="Engine speed" unit="rpm" points={series((p) => p.metrics.rpm)} />
+        </div>
+      </Panel>
+      <Panel title="Income and notes">
+        {mine || can.plan ? (
+          <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
+            <p className="text-soft">The game does not report what a trip earned. Enter the amount yourself, or leave it empty.{trip.balanceChange !== null && ` Your balance changed by ${num(trip.balanceChange)} during the trip, which includes all other income and purchases.`}</p>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Input label={`Income${company.currencyLabel ? ` (${company.currencyLabel})` : ""}`} inputMode="decimal" value={form.earnings} onChange={(e) => setForm({ ...form, earnings: e.target.value })} />
+              <Input label={`Costs${company.currencyLabel ? ` (${company.currencyLabel})` : ""}`} inputMode="decimal" value={form.costs} onChange={(e) => setForm({ ...form, costs: e.target.value })} />
+            </div>
+            <TextArea label="Notes" maxLength={2000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <div className="flex flex-wrap justify-between gap-2">
+              {mine || can.manage ? <Button tone="remove" onClick={() => void remove()}>Delete trip</Button> : <span />}
+              <Button tone="primary" type="submit" busy={busy}>Save trip</Button>
+            </div>
+          </form>
+        ) : (
+          <p>{trip.earnings === null ? `Income: ${UNAVAILABLE.toLowerCase()}` : `Income: ${num(trip.earnings)} ${company.currencyLabel}`}{trip.notes && `. ${trip.notes}`}</p>
+        )}
+      </Panel>
+    </Page>
+  );
+}

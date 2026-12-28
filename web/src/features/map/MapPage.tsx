@@ -1,0 +1,107 @@
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useApp } from "../../app/context";
+import { Button, Check, Status, cx } from "../../components/ui";
+import { useCollection, useNow } from "../../lib/data";
+import { age, distance, withUnit } from "../../lib/format";
+import { ageSeconds, describe, freshness } from "../../lib/freshness";
+import type { LiveState, Vehicle } from "../../types";
+import { WorldMapView, useWorldMap } from "./WorldMapView";
+import { useMapLayers } from "./useMapLayers";
+import type { VehicleMarker } from "./worldMap";
+
+export default function MapPage() {
+  const { company, user, members, thresholds, memberName, membership } = useApp();
+  const [map, setMap] = useWorldMap();
+  const live = useCollection<LiveState>("live_vehicle_states", company.id);
+  const vehicles = useCollection<Vehicle>("vehicles", company.id);
+  const [show, setShow] = useState({ places: true, roads: true, old: true });
+  const [follow, setFollow] = useState("");
+  const now = useNow();
+  const layers = useMapLayers(map, show);
+  useEffect(() => {
+    document.title = "Map – Motor Town Fleet";
+  }, []);
+
+  const rows = useMemo(() => {
+    return (live.data ?? [])
+      .map((s) => {
+        const state = freshness(s, now, thresholds);
+        const vehicle = vehicles.data?.find((v) => v.id === s.vehicle);
+        return { s, current: state === "live", state, name: memberName(s.driver), vehicle: vehicle?.label ?? s.vehicleRef?.name ?? "Unknown vehicle" };
+      })
+      .sort((a, b) => Number(b.current) - Number(a.current) || a.name.localeCompare(b.name));
+  }, [live.data, vehicles.data, now, thresholds, memberName]);
+  const markers = useMemo<VehicleMarker[]>(
+    () =>
+      rows.flatMap(({ s, current, name }) =>
+        s.position && (current || show.old)
+          ? [{ id: s.id, name, position: s.position, headingDeg: s.metrics.headingDeg, current, own: s.driver === user.id, detail: current ? withUnit(s.metrics.speedKmh, "km/h") : `Last seen ${age(ageSeconds(s, now))}` }]
+          : [],
+      ),
+    [rows, show.old, user.id, now],
+  );
+  useEffect(() => map?.setVehicles(markers, setFollow), [map, markers]);
+  const followed = markers.find((m) => m.id === follow);
+  useEffect(() => {
+    if (map && followed) map.panTo(followed.position);
+  }, [map, followed]);
+  const withoutAgent = members.filter((m) => !rows.some((r) => r.s.driver === m.user));
+
+  return (
+    <div className="flex h-full flex-col pb-14 lg:flex-row lg:pb-0">
+      <h1 className="sr-only">Map</h1>
+      <div className="relative min-h-[45dvh] flex-1">
+        <WorldMapView onReady={setMap} label="Map of the game world with the vehicles of your organization" />
+        {!layers.hasBackground && (
+          <p className="absolute top-3 left-3 z-[500] max-w-72 rounded-md bg-surface px-3 py-2 text-sm shadow">
+            Coordinate grid in metres. The direction of north is not verified. <Link to="/agents#maps" className="text-sign underline">Add your own map</Link>
+          </p>
+        )}
+      </div>
+      <section aria-label="Drivers" className="max-h-[45dvh] w-full shrink-0 overflow-y-auto border-line bg-surface lg:max-h-none lg:w-80 lg:border-l">
+        <div className="flex items-baseline justify-between px-4 pt-4 pb-2">
+          <h2>Drivers</h2>
+          <span className="text-sm text-soft">{rows.filter((r) => r.current).length} driving data live</span>
+        </div>
+        <ul>
+          {rows.map(({ s, state, current, name, vehicle }) => (
+            <li key={s.id} className={cx("border-t border-line", follow === s.id && "bg-sign-soft")}>
+              <button type="button" disabled={!s.position} aria-pressed={follow === s.id} onClick={() => setFollow(follow === s.id ? "" : s.id)} className="grid w-full gap-0.5 px-4 py-3 text-left">
+                <span className="flex items-baseline justify-between gap-2">
+                  <strong className="truncate">{name}{s.driver === user.id ? " (you)" : ""}</strong>
+                  <Status tone={current ? "good" : state === "stale" ? "warn" : "idle"}>{describe(s, now, thresholds)}</Status>
+                </span>
+                <span className="truncate text-soft">{vehicle}</span>
+                {current ? (
+                  <span className="flex flex-wrap gap-x-4 text-sm">
+                    <span>{withUnit(s.metrics.speedKmh, "km/h")}</span>
+                    <span>Fuel {s.metrics.fuelPercent === null ? "not available" : withUnit(s.metrics.fuelPercent, "%")}</span>
+                    {s.metrics.destinationDistanceM !== null && <span>{distance(s.metrics.destinationDistanceM)} to go</span>}
+                  </span>
+                ) : (
+                  <span className="text-sm text-soft">Last seen {age(ageSeconds(s, now))}</span>
+                )}
+                {!s.position && <span className="text-sm text-soft">{s.positionWithheld ? "Does not share the position" : "No position received"}</span>}
+              </button>
+            </li>
+          ))}
+          {withoutAgent.map((m) => (
+            <li key={m.id} className="flex items-baseline justify-between gap-2 border-t border-line px-4 py-3">
+              <span className="truncate">{memberName(m.user)}</span>
+              <span className="text-sm text-soft">No data yet</span>
+            </li>
+          ))}
+        </ul>
+        <div className="grid gap-3 border-t border-line p-4">
+          {follow && <Button onClick={() => setFollow("")}>Stop following</Button>}
+          <Check label="Places" checked={show.places} onChange={(places) => setShow({ ...show, places })} />
+          <Check label="Roads" checked={show.roads} onChange={(roads) => setShow({ ...show, roads })} />
+          <Check label="Last known positions" checked={show.old} onChange={(old) => setShow({ ...show, old })} />
+          {!membership.shareLocation && <p className="text-sm text-soft">Your own position is hidden. Change this under Organization.</p>}
+          <p className="text-sm text-soft">Company AI drivers are not on the map: the game does not provide their position. They are listed under Fleet.</p>
+        </div>
+      </section>
+    </div>
+  );
+}
