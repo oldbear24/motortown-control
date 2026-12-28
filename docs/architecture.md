@@ -46,7 +46,8 @@ carry the same measures at a finer resolution and also feed the charts.
 
 UDP receive → decode → sample and session → queue → upload, each in its own goroutine with a bounded queue. While the server
 is reachable, samples stay in memory. When it is not, they are written to disk in files of 15, up to 50 MB or 20 hours; then
-the oldest are dropped and counted. A session ends after 2 minutes of silence, a vehicle change, a game restart or 12 hours.
+the oldest are dropped and counted. Samples carry the time of the game's own clock, so a busy PC that
+reads packets late does not distort speed or distance. A session ends after 2 minutes of silence, a vehicle change, a game restart or 12 hours.
 
 ## Web (`web/src`)
 

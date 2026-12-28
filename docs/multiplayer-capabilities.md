@@ -1,14 +1,14 @@
 # Capability matrix: public multiplayer without admin access
 
-Evidence: **D** = official document, **C** = community document, **O** = observed in a real session (none yet).
+Evidence: **D** = official document, **C** = community document, **O** = observed in a real recording.
 
 ## Own vehicle (native UDP)
 
 | Data | Available | Evidence |
 |---|---|---|
-| Position, heading, speed, RPM, gear, inputs | Yes, while driving | D |
-| Fuel, odometer, weights, trailers, vehicle key and name | Yes, protocol 1.1/1.2 | D |
-| Works as a multiplayer client | Stated: a client sends its local vehicle state | D, **O pending** |
+| Position, heading, speed, RPM, gear, inputs | Yes, while driving | D, O |
+| Fuel, coolant temperature, odometer, weights, trailers, vehicle key and name | Yes, protocol 1.1/1.2 | D, O |
+| Works as a multiplayer client | Stated: a client sends its local vehicle state | D. The recording of 2026-12-28 does not show whether it was made in multiplayer |
 | While walking or as a passenger | No, the stream stops | D |
 | Server name or identity | No – selected manually | D |
 

@@ -2,9 +2,9 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 1).
 
-## Unreleased
+## 0.1.0 – 2026-12-28
 
-First version:
+First version, verified with a recorded drive:
 
 - Organizations with self-service creation, invitation links, roles and a shared live map with a personal location switch.
 - Windows agent for the native telemetry protocol 1.0 to 1.2: offline queue, encrypted credential, diagnostics, recording

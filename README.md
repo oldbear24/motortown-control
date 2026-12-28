@@ -12,8 +12,8 @@ review recorded trips. It works on public multiplayer servers without any server
 |---|---|---|
 | ![Driving page](docs/images/driving.png) | ![Trip page](docs/images/trip.png) | ![Map on a phone](docs/images/phone-map.png) |
 
-> **Status:** the telemetry decoder follows the protocol document that ships with the game and reproduces its official
-> sample values. A recording from a real drive has **not** been checked yet. See [docs/STATUS.md](docs/STATUS.md).
+> **Status:** the telemetry has been verified with a recording of a real drive (protocol 1.2). A run on a public multiplayer
+> server is still to be confirmed. See [docs/STATUS.md](docs/STATUS.md).
 
 ## Start it with Docker
 

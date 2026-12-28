@@ -10,8 +10,28 @@ revision 3 (2026-10-11), protocol 1.2. This page is our own summary of what the 
 | **Documented** | Layout and unit are stated by the official document, and our decoder reproduces the official sample values |
 | **Observed** | Additionally confirmed with a real capture from the running game |
 
-**Everything below is currently _Documented_. Nothing is _Observed_ yet**: see "Pending capture" at the end.
-The official document itself says its samples are synthetic and that no public release was certified.
+### First recording, 2026-12-28
+
+60 seconds with a semi and one trailer on autopilot, Steam build 27623177. The recording is private and not in the repository.
+
+| Check | Result |
+|---|---|
+| Packets | 3,395 of 858 bytes, protocol 1.2, none rejected, 57 per second |
+| Our decoder against the example decoder installed with the game | 115,430 values, no difference |
+| Distance by position, speed and odometer | 1,001 m, 1,011 m, 1,012 m. During frame stutters the game moves the vehicle less than its speed suggests |
+| Direction from the quaternion against the movement | Median difference 1.5° |
+| Fuel ratio × capacity against the amount | Equal |
+| Arrival after the game's clock | Median 2 ms, at most 35 ms |
+
+**Observed** with plausible values: position, direction, speed, RPM, gear, throttle, brake, steering, fuel in litres and percent,
+coolant temperature (70 to 78 °C), odometer, weights with one empty trailer, trailer count, speed limit, route distance, autopilot,
+model name and key.
+
+**Still only documented:** cargo weight above zero, battery vehicles, reverse gear, pause, refuelling, engine damage, overheating, leaving a
+vehicle, and a comparison with the values shown on the game's own display.
+
+Notes: the vehicle ID was −6. Negative IDs do not identify a vehicle, so such a vehicle cannot be linked automatically. Fuel use reached
+1,760 L/h at full throttle, far above real trucks.
 
 ## Transport
 
@@ -66,7 +86,7 @@ A v1.0 packet has no fields from 1.1 or 1.2, so those values are **null**, never
 Game version, server name or address, player identity, vehicle ownership, company, AI vehicles, other players,
 map or world identifier, earnings events and UTC time.
 
-## Pending capture
+## Making a recording
 
 1. In the game: Options → Gameplay → enable **Telemetry Output**, format **Motor Town v1**, address `127.0.0.1`, port `33330`.
 2. Run `agent capture --out captures/<scenario>.capture.jsonl --duration 60s` for each scenario: stationary,
