@@ -36,10 +36,16 @@ func doctor(ctx context.Context, dir, export string) error {
 	}
 	add("Settings", true, "valid, UDP "+cfg.ListenAddress)
 	cred, err := credentials.Load(dir)
+	if !cfg.Connected() {
+		err = nil
+	}
 	status, running, _ := diagnostics.Read(dir)
 	r.Status = status
 	r.Status.LastError = "" // may contain names from the server
+	r.Status.Company, r.Status.Server = "", ""
 	switch {
+	case !cfg.Connected():
+		add("Pairing", true, "not connected; drives are recorded on this PC only")
 	case err != nil:
 		add("Pairing", false, err.Error())
 	default:
@@ -47,10 +53,12 @@ func doctor(ctx context.Context, dir, export string) error {
 	}
 	if running {
 		add("Agent", true, "running")
-		add("Server", status.Connection == diagnostics.Online, status.Connection)
+		if cfg.Connected() {
+			add("Server", status.Connection == diagnostics.Online, status.Connection)
+		}
 	} else {
 		add("Agent", true, "not running; checking directly")
-		if err == nil {
+		if err == nil && cfg.Connected() {
 			client, cerr := transport.New(cfg.ServerURL, cred.Token, version)
 			if cerr == nil {
 				var ack protocol.HeartbeatAck

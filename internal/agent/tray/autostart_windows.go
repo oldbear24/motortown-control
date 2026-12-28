@@ -3,17 +3,15 @@ package tray
 import (
 	"errors"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 )
 
 const (
-	runKey       = `Software\Microsoft\Windows\CurrentVersion\Run`
-	runValue     = "MotorTownFleetAgent"
-	windowedName = "MotorTownFleetAgent.exe"
+	runKey   = `Software\Microsoft\Windows\CurrentVersion\Run`
+	runValue = "MotorTownFleet"
+	oldValue = "MotorTownFleetAgent" // the agent of version 0.1.0, which this app replaces
 )
 
 // SetAutostart adds or removes the entry of the current user. No administrator rights
@@ -29,6 +27,9 @@ func setRun(key string, on bool) error {
 		return err
 	}
 	defer k.Close()
+	if err := k.DeleteValue(oldValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return err
+	}
 	if !on {
 		if err := k.DeleteValue(runValue); err != nil && !errors.Is(err, registry.ErrNotExist) {
 			return err
@@ -39,13 +40,7 @@ func setRun(key string, on bool) error {
 	if err != nil {
 		return err
 	}
-	// Prefer the build without a console window when it is installed next to the CLI.
-	if windowed := filepath.Join(filepath.Dir(exe), windowedName); !strings.EqualFold(exe, windowed) {
-		if _, err := os.Stat(windowed); err == nil {
-			exe = windowed
-		}
-	}
-	return k.SetStringValue(runValue, `"`+exe+`" tray`)
+	return k.SetStringValue(runValue, `"`+exe+`" --background`)
 }
 
 func getRun(key string) (bool, error) {
@@ -64,16 +59,17 @@ func getRun(key string) (bool, error) {
 	return err == nil, err
 }
 
-// ShowError displays a message box, because the windowed build has no console.
+// ShowError displays a message box, because the app has no console.
 func ShowError(text string) {
 	t, err1 := windows.UTF16PtrFromString(text)
-	c, err2 := windows.UTF16PtrFromString("Motor Town Fleet Agent")
+	c, err2 := windows.UTF16PtrFromString("Motor Town Fleet")
 	if err1 == nil && err2 == nil {
 		_, _ = windows.MessageBox(0, t, c, windows.MB_OK|windows.MB_ICONERROR)
 	}
 }
 
-func openBrowser(url string) error {
+// OpenBrowser shows an address in the default browser.
+func OpenBrowser(url string) error {
 	verb, err := windows.UTF16PtrFromString("open")
 	if err != nil {
 		return err

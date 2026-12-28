@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -238,6 +240,116 @@ func TestDemoModeIsExplicit(t *testing.T) {
 	if err != nil || n != 1 {
 		t.Fatalf("the simulated session was not labelled and closed: %d %v", n, err)
 	}
+}
+
+// open starts an engine without any account, like the app after its installation.
+func (w *world) open() (e *Engine, stop func()) {
+	w.t.Helper()
+	cfg, err := config.Load(w.dir)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	cfg.ServerURL, cfg.AgentID = "", ""
+	if err := errors.Join(config.Save(w.dir, cfg), credentials.Delete(w.dir)); err != nil {
+		w.t.Fatal(err)
+	}
+	if e, err = Open(Options{Dir: w.dir, Version: "test", Log: slog.New(slog.NewTextHandler(io.Discard, nil))}); err != nil {
+		w.t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); _ = e.Run(ctx) }()
+	stop = sync.OnceFunc(func() { cancel(); <-done })
+	w.t.Cleanup(stop)
+	return e, stop
+}
+
+func TestWorksWithoutAccountAndUploadsLater(t *testing.T) {
+	t.Parallel()
+	w := setup(t, false)
+	e, _ := w.open()
+	w.game()
+	w.eventually("local samples", func() bool { h, _ := e.Store.History(time.Now().Add(-time.Minute)); return len(h) > 8 })
+	if s := e.Status(); s.Connection != diagnostics.Local || s.QueuedSamples != 0 || e.Live().Sample == nil || len(e.Live().Sample.Wheels) == 0 {
+		t.Fatalf("%+v", s)
+	}
+	if w.samples() != 0 {
+		t.Fatal("something was sent without an account")
+	}
+
+	// The browser part: the website creates a code and returns it to the app.
+	address, err := e.BeginConnect(t.Context(), w.server, "Game PC", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, _ := url.Parse(address)
+	if waiting, _ := e.ConnectState(); !waiting || u.Path != "/connect-app" || u.Fragment == "" || strings.Contains(u.RawQuery, u.Fragment) {
+		t.Fatalf("%s", address)
+	}
+	answer := func(state, code string) (int, string) {
+		res, err := http.Get("http://127.0.0.1:" + u.Query().Get("port") + "/callback?" + url.Values{"state": {state}, "code": {code}}.Encode())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer res.Body.Close()
+		body, _ := io.ReadAll(res.Body)
+		return res.StatusCode, string(body)
+	}
+	company, _ := w.env.App.FindFirstRecordByData("companies", "name", "Org")
+	code := w.env.Must(201, "POST", "/api/fleet/v1/pairing/codes", w.owner.Token, map[string]any{"company": company.Id}).JSON["code"].(string)
+	if status, _ := answer("stolen", code); status != http.StatusForbidden || e.Config().Connected() {
+		t.Fatal("an answer without the right state was accepted")
+	}
+	if status, body := answer(u.Fragment, code); status != 200 || !strings.Contains(body, "Your PC is connected") {
+		t.Fatalf("%d %s", status, body)
+	}
+	if waiting, problem := e.ConnectState(); waiting || problem != "" {
+		t.Fatalf("%v %q", waiting, problem)
+	}
+	w.eventually("upload of the earlier samples", func() bool { return w.samples() > 8 && e.Status().Connection == diagnostics.Online })
+	var lowest int
+	if err := w.env.App.DB().NewQuery("SELECT MIN(sequence) FROM telemetry_samples").Row(&lowest); err != nil || lowest != 1 {
+		t.Fatalf("the beginning of the drive is missing: %d %v", lowest, err)
+	}
+	raw, err := e.Team(t.Context())
+	if err != nil || !strings.Contains(string(raw), `"own":true`) {
+		t.Fatalf("%s %v", raw, err)
+	}
+
+	if told, err := e.Disconnect(t.Context()); !told || err != nil {
+		t.Fatalf("%v %v", told, err)
+	}
+	sent := w.samples()
+	before, _ := e.Store.History(time.Now().Add(-time.Minute))
+	w.eventually("recording goes on", func() bool { h, _ := e.Store.History(time.Now().Add(-time.Minute)); return len(h) > len(before)+3 })
+	if s := e.Status(); w.samples() != sent || s.Connection != diagnostics.Local {
+		t.Fatalf("uploads continue after the disconnect: %+v", s)
+	}
+}
+
+// Version 0.1.0 of the server refuses the detailed values. The drives have to stay here.
+func TestOldServerLosesNothing(t *testing.T) {
+	t.Parallel()
+	w := setup(t, false)
+	old := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/fleet/v1/config" {
+			t.Errorf("%s was sent to an old server", r.URL.Path)
+		}
+		_, _ = rw.Write([]byte(`{"version":"0.1.0","schemaVersion":1}`))
+	}))
+	defer old.Close()
+	cfg, _ := config.Load(w.dir)
+	cfg.ServerURL = old.URL
+	if err := config.Save(w.dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	stop, status := w.start(false)
+	w.game()
+	w.eventually("outdated server", func() bool { return status().Connection == diagnostics.Outdated && status().QueuedSamples > 5 })
+	if status().DroppedSamples != 0 {
+		t.Fatal("samples were dropped")
+	}
+	stop()
 }
 
 // A flood must not grow memory: the channel and the invalid-packet counters are bounded.

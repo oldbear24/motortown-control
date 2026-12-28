@@ -5,7 +5,7 @@ WORKDIR /src
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
-RUN npm run build
+RUN npm run build && npm run build:app
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS server
 WORKDIR /src
@@ -14,13 +14,14 @@ RUN go mod download
 COPY cmd/ cmd/
 COPY internal/ internal/
 COPY data/ data/
-ARG VERSION=0.1.0-dev
+COPY --from=web /cmd/app/dist cmd/app/dist
+ARG VERSION=0.2.0-dev
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/server ./cmd/server \
  && mkdir -p /out/pb_data /out/download \
- && export CGO_ENABLED=0 GOOS=windows GOARCH=amd64 \
- && go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/download/agent.exe ./cmd/agent \
- && go build -trimpath -ldflags "-s -w -X main.version=$VERSION -H=windowsgui -X main.defaultCommand=tray" -o /out/download/MotorTownFleetAgent.exe ./cmd/agent \
+ && (cd cmd/app && GOOS= GOARCH= go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64 --product-version "$VERSION" --file-version "$VERSION") \
+ && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags desktop,production \
+      -ldflags "-s -w -X main.version=$VERSION -H=windowsgui" -o /out/download/MotorTownFleet.exe ./cmd/app \
  && cd /out/download && sha256sum *.exe > SHA256SUMS
 
 # No shell and no package manager. The process runs as UID 65532.

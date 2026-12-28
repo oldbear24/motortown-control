@@ -24,16 +24,20 @@ type Config struct {
 	// AllowLAN must be set to receive telemetry from another PC.
 	AllowLAN bool `json:"allowLan"`
 	// ShareMoney includes the player's balance. It is off unless the user enables it.
-	ShareMoney      bool `json:"shareMoney"`
-	SampleMillis    int  `json:"sampleMillis"`
-	UploadMillis    int  `json:"uploadMillis"`
-	SpoolMaxMB      int  `json:"spoolMaxMb"`
-	SpoolMaxAgeHour int  `json:"spoolMaxAgeHours"`
+	ShareMoney   bool `json:"shareMoney"`
+	SampleMillis int  `json:"sampleMillis"`
+	UploadMillis int  `json:"uploadMillis"`
+	StoreMaxMB   int  `json:"storeMaxMb"`
+	// LastServer fills the form after a disconnect.
+	LastServer string `json:"lastServer"`
 }
+
+// Connected reports whether the app belongs to an organization.
+func (c Config) Connected() bool { return c.ServerURL != "" && c.AgentID != "" }
 
 // Default returns safe defaults.
 func Default() Config {
-	return Config{ListenAddress: "127.0.0.1:33330", SampleMillis: 1000, UploadMillis: 1000, SpoolMaxMB: 50, SpoolMaxAgeHour: 20}
+	return Config{ListenAddress: "127.0.0.1:33330", SampleMillis: 1000, UploadMillis: 1000, StoreMaxMB: 500}
 }
 
 // Dir returns the per-user data directory. MTFLEET_AGENT_DIR overrides it, for tests and
@@ -92,8 +96,8 @@ func (c *Config) Validate() error {
 	if c.SampleMillis < 200 || c.SampleMillis > 10_000 || c.UploadMillis < 500 || c.UploadMillis > 60_000 {
 		return errors.New("sampleMillis or uploadMillis is out of range")
 	}
-	if c.SpoolMaxMB < 1 || c.SpoolMaxMB > 1000 || c.SpoolMaxAgeHour < 1 || c.SpoolMaxAgeHour > 72 {
-		return errors.New("the spool limits are out of range")
+	if c.StoreMaxMB < 10 || c.StoreMaxMB > 100_000 {
+		return errors.New("storeMaxMb is out of range")
 	}
 	return nil
 }

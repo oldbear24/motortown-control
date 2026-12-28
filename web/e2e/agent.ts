@@ -14,8 +14,8 @@ export class TestAgent {
   private game: ChildProcess | null = null;
   private readonly env = { ...process.env, MTFLEET_AGENT_DIR: this.dir, MTFLEET_INSECURE_CREDENTIALS: "1" };
 
-  pair(server: string, name: string, code: string): void {
-    const r = spawnSync(exe, ["pair", "--server", server, "--name", name], { env: this.env, input: `${code}\n`, encoding: "utf8" });
+  pair(server: string, name: string, code: string, demo = true): void {
+    const r = spawnSync(exe, ["pair", "--server", server, "--name", name, ...(demo ? ["--demo"] : [])], { env: this.env, input: `${code}\n`, encoding: "utf8" });
     if (r.status !== 0) throw new Error(`pairing failed: ${r.stderr}`);
     if (r.stdout.includes("mtfa_") || r.stderr.includes("mtfa_")) throw new Error("the agent printed its credential");
   }
@@ -40,6 +40,60 @@ export class TestAgent {
     }
   }
   async dispose(): Promise<void> {
+    await this.stop();
+    rmSync(this.dir, { recursive: true, force: true, maxRetries: 5 });
+  }
+}
+
+const app = resolve("..", "bin", process.platform === "win32" ? "app.exe" : "app");
+
+/** The Windows app without its window: the same interface, served to the test browser. */
+export class TestApp {
+  private readonly dir = mkdtempSync(join(tmpdir(), "fleet-agent-"));
+  private readonly env = { ...process.env, MTFLEET_AGENT_DIR: this.dir, MTFLEET_INSECURE_CREDENTIALS: "1" };
+  private process: ChildProcess | null = null;
+  private game: ChildProcess | null = null;
+  private output = "";
+
+  constructor(private readonly udp: number) {
+    const set = spawnSync(exe, ["set", "port", String(udp)], { env: this.env, encoding: "utf8" });
+    if (set.status !== 0) throw new Error(set.stderr);
+  }
+  async start(): Promise<string> {
+    this.output = "";
+    this.process = spawn(app, [], { env: this.env, stdio: ["ignore", "pipe", "pipe"] });
+    this.process.stdout?.on("data", (d) => (this.output += String(d)));
+    this.process.stderr?.on("data", (d) => (this.output += String(d)));
+    return this.wait(/READY (\S+)/);
+  }
+  /** The address that the app would have opened in the default browser. */
+  opened = () => this.wait(/OPEN (\S+)/);
+  private async wait(pattern: RegExp): Promise<string> {
+    for (let i = 0; i < 100; i++) {
+      const m = pattern.exec(this.output);
+      if (m?.[1]) return m[1];
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    throw new Error(`the app did not answer: ${this.output}`);
+  }
+  drive(vehicle: number, args: string[] = []): void {
+    this.game = spawn(fixture, ["--target", `127.0.0.1:${this.udp}`, "--duration", "170s", "--offset", "50000", "--vehicle", String(vehicle), ...args], { stdio: "ignore" });
+  }
+  park(): void {
+    this.game?.kill();
+    this.game = null;
+  }
+  async stop(): Promise<void> {
+    const p = this.process;
+    this.process = null;
+    if (p && p.exitCode === null) {
+      const gone = new Promise((done) => p.once("exit", done));
+      p.kill();
+      await gone;
+    }
+  }
+  async dispose(): Promise<void> {
+    this.park();
     await this.stop();
     rmSync(this.dir, { recursive: true, force: true, maxRetries: 5 });
   }

@@ -7,10 +7,14 @@
 .PARAMETER Replay
   Sends a recording made by "agent capture" instead of synthetic packets, in real time,
   and shows the trip that the server calculates from it.
-.PARAMETER Tray
-  Tests the windowed tray program instead of the command line. Shows a tray icon.
+.PARAMETER App
+  Path of MotorTownFleet.exe. Tests the app with its real window instead of the command
+  line. This shows a window, so it is meant for CI.
+.PARAMETER Screenshot
+  File for a picture of the screen while the app is running.
 #>
-param([switch]$Tray, [string]$Replay)
+param([string]$App, [string]$Screenshot, [string]$Replay)
+if ($App) { $App = (Resolve-Path $App).Path }
 if ($Replay) { $Replay = (Resolve-Path $Replay).Path }
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
@@ -34,7 +38,6 @@ try {
     Push-Location $root
     try {
         foreach ($c in 'server', 'agent', 'telemetry-fixture') { go build -o "$work\$c.exe" "./cmd/$c" }
-        if ($Tray) { go build -ldflags '-H=windowsgui -X main.defaultCommand=tray' -o "$work\MotorTownFleetAgent.exe" ./cmd/agent }
     }
     finally { Pop-Location }
 
@@ -55,11 +58,11 @@ try {
     if (Select-String -Path "$work\agent\*" -Pattern 'mtfa_' -Quiet) { throw 'The credential is stored in plain text.' }
 
     Step 'Sending synthetic packets in the native format'
-    $agent = if ($Tray) { Start-Process "$work\MotorTownFleetAgent.exe" -PassThru }
+    $agent = if ($App) { Start-Process $App -PassThru }
     else { Start-Process "$work\agent.exe" 'run' -PassThru -WindowStyle Hidden -RedirectStandardError "$work\agent.err" }
     Wait-Until 'agent status' { (& "$work\agent.exe" status) -match 'online' } | Out-Null
     if ($Replay) { & "$work\telemetry-fixture.exe" --target "127.0.0.1:$udp" --replay $Replay | Out-Null }
-    else { & "$work\telemetry-fixture.exe" --target "127.0.0.1:$udp" --duration 6s --vehicle 2 | Out-Null }
+    else { & "$work\telemetry-fixture.exe" --target "127.0.0.1:$udp" --duration $(if ($App) { '12s' } else { '6s' }) --vehicle 2 | Out-Null }
     $live = Wait-Until 'live record' { (Invoke-RestMethod "$api/collections/live_vehicle_states/records" -Headers $auth).items | Select-Object -First 1 }
     if ($live.source -ne 'native_udp' -or $null -eq $live.position -or $null -eq $live.metrics.coolantTempC -or $live.metrics.trailerCount -ne 1) {
         throw "Unexpected live record: $($live | ConvertTo-Json -Depth 5 -Compress)"
@@ -71,6 +74,27 @@ try {
         $trip = Wait-Until 'trip' { (Invoke-RestMethod "$api/collections/trips/records" -Headers $auth).items | Where-Object { $_.sampleCount -ge 55 } | Select-Object -First 1 } 40
         "  {0} m ({1}), odometer {2} m, {3} L of fuel, {4} s, highest speed {5} km/h, quality {6}" -f $trip.distanceM, $trip.distanceMethod, $trip.odometerDistanceM, $trip.fuelUsedL, $trip.durationS, $trip.maxSpeedKmh, ($trip.quality | ConvertTo-Json -Compress) | Write-Host
     }
+    if ($App) {
+        Step 'Checking the window'
+        $agent.Refresh()
+        if ($agent.MainWindowTitle -ne 'Motor Town Fleet') { throw "Unexpected window: '$($agent.MainWindowTitle)'" }
+        $view = Get-Process msedgewebview2 -ErrorAction SilentlyContinue
+        if (-not $view) { throw 'The interface did not start.' }
+        if ($Screenshot) {
+            Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+            $area = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $image = [Drawing.Bitmap]::new($area.Width, $area.Height)
+            [Drawing.Graphics]::FromImage($image).CopyFromScreen($area.Location, [Drawing.Point]::Empty, $area.Size)
+            $image.Save($Screenshot, [Drawing.Imaging.ImageFormat]::Png)
+        }
+        Step 'Closing the window keeps the recording'
+        $agent.CloseMainWindow() | Out-Null
+        Start-Sleep 2
+        if ($agent.HasExited) { throw 'The app ended with its window.' }
+        Step 'A second start does not run twice'
+        $second = Start-Process $App -PassThru
+        if (-not $second.WaitForExit(10000)) { $second.Kill(); throw 'Two instances are running.' }
+    }
     Step 'Revoking the agent'
     $id = (Invoke-RestMethod "$api/collections/agents/records" -Headers $auth).items[0].id
     Invoke-RestMethod "$api/fleet/v1/agents/revoke" @json -Headers $auth -Body "{`"agentId`":`"$id`"}" | Out-Null
@@ -78,7 +102,7 @@ try {
     Write-Host 'Smoke test passed.' -ForegroundColor Green
 }
 catch {
-    Get-Content "$work\server.err", "$work\agent.err", "$work\agent\agent.log" -ErrorAction SilentlyContinue | Select-Object -Last 20 | Write-Host
+    Get-Content "$work\server.err", "$work\agent.err", "$work\agent\app.log" -ErrorAction SilentlyContinue | Select-Object -Last 20 | Write-Host
     throw
 }
 finally {

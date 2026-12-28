@@ -82,11 +82,21 @@ func (c *Client) post(ctx context.Context, path string, auth bool, in, out any) 
 	if err != nil {
 		return &Error{Kind: Permanent, Message: "the request could not be encoded"}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.base+path, bytes.NewReader(raw))
+	return c.do(ctx, http.MethodPost, path, auth, bytes.NewReader(raw), out)
+}
+
+func (c *Client) get(ctx context.Context, path string, auth bool, out any) error {
+	return c.do(ctx, http.MethodGet, path, auth, nil, out)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, auth bool, body io.Reader, out any) error {
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, body)
 	if err != nil {
 		return &Error{Kind: Permanent, Message: "invalid server address"}
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("User-Agent", "MotorTownFleetAgent/"+c.version)
 	if auth {
 		c.mu.RLock()
@@ -105,17 +115,17 @@ func (c *Client) post(ctx context.Context, path string, auth bool, in, out any) 
 		return &Error{Kind: Transient, Message: "the server cannot be reached"}
 	}
 	defer res.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	answer, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
 		return &Error{Kind: Transient, Message: "the connection was interrupted"}
 	}
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
-		if err := json.Unmarshal(body, out); err != nil {
+		if err := json.Unmarshal(answer, out); err != nil {
 			return &Error{Kind: Transient, Status: res.StatusCode, Message: "unexpected answer; is this the right server address?"}
 		}
 		return nil
 	}
-	return failure(res, body)
+	return failure(res, answer)
 }
 
 func failure(res *http.Response, body []byte) *Error {
@@ -158,6 +168,31 @@ func (c *Client) Heartbeat(ctx context.Context, h protocol.Heartbeat) (out proto
 // Rotate requests a new credential.
 func (c *Client) Rotate(ctx context.Context) (out protocol.RotateResponse, err error) {
 	return out, c.post(ctx, "/agents/rotate", true, struct{}{}, &out)
+}
+
+// ServerInfo is the public description of a server.
+type ServerInfo struct {
+	Version       string  `json:"version"`
+	SchemaVersion int     `json:"schemaVersion"`
+	MaxAgeHours   float64 `json:"maxAgeHours"`
+}
+
+// Info asks a server what it is. It also tells a fleet server from any other website.
+func (c *Client) Info(ctx context.Context) (out ServerInfo, err error) {
+	if err = c.get(ctx, "/config", false, &out); err == nil && out.SchemaVersion == 0 {
+		err = &Error{Kind: Transient, Message: "there is no Motor Town Fleet server at this address"}
+	}
+	return out, err
+}
+
+// Team returns the organization's live state as the server sent it.
+func (c *Client) Team(ctx context.Context) (out json.RawMessage, err error) {
+	return out, c.get(ctx, "/agents/team", true, &out)
+}
+
+// Driven returns a page of the organization's driven roads.
+func (c *Client) Driven(ctx context.Context, after int64) (out json.RawMessage, err error) {
+	return out, c.get(ctx, "/agents/driven?after="+strconv.FormatInt(after, 10), true, &out)
 }
 
 // Unpair revokes the agent's own credential.

@@ -10,6 +10,7 @@ const out = "../docs/images";
 async function join(page: Page, agent: TestAgent, pc: string, vehicle: number) {
   await page.goto("/agents");
   await page.getByRole("button", { name: "Connect my PC" }).click();
+  await page.getByText("Use a pairing code instead").click();
   await page.getByRole("button", { name: "Create pairing code" }).click();
   agent.pair(new URL(page.url()).origin, pc, await page.getByTestId("pairing-code").innerText());
   agent.start(vehicle);
@@ -42,7 +43,7 @@ test("screenshots of the demo", async ({ browser }) => {
       await other.getByLabel("Password").fill("a demo password");
       if (i === 1) await other.screenshot({ path: `${out}/invite.png` });
       await other.getByRole("button", { name: /^Join/ }).click();
-      await other.getByRole("heading", { name: "Agents", exact: true }).waitFor();
+      await other.getByRole("heading", { name: "Windows app", exact: true }).waitFor();
       await join(other, agents[i] as TestAgent, `${name.split(" ")[0]} PC`, i);
       await other.close();
     }

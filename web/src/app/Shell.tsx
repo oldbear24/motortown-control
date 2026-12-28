@@ -13,12 +13,12 @@ const icons: Record<string, string> = {
   Routes: "M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
   Trips: "M4 4v16h16M7 15l4-5 3 3 5-7",
   Analytics: "M5 20V11M12 20V4M19 20v-6",
-  Agents: "M4 5h16v11H4zM9 20h6M12 16v4",
+  App: "M4 5h16v11H4zM9 20h6M12 16v4",
   Organization: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M16 11a2.500 2.500 0 1 0 0-5M17 14c2.500.500 4 2.500 4 6",
 };
 const nav: [string, string][] = [
   ["/", "Overview"], ["/map", "Map"], ["/driving", "Driving"], ["/fleet", "Fleet"], ["/routes", "Routes"],
-  ["/trips", "Trips"], ["/analytics", "Analytics"], ["/agents", "Agents"], ["/organization", "Organization"],
+  ["/trips", "Trips"], ["/analytics", "Analytics"], ["/agents", "App"], ["/organization", "Organization"],
 ];
 const mobile = new Set(["Overview", "Map", "Driving", "Fleet"]);
 

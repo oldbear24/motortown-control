@@ -39,6 +39,23 @@ export function gear(value: number | null | undefined): string {
   return value < 0 ? `R${value < -1 ? -value : ""}` : String(value);
 }
 
+/** 13.5 becomes 13:30. */
+export function clock(hours: number | null | undefined): string | null {
+  if (hours === null || hours === undefined) return null;
+  const minutes = Math.round(hours * 60) % 1440;
+  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+}
+
+export function lapTime(seconds: number | null | undefined): string | null {
+  if (seconds === null || seconds === undefined) return null;
+  return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(2).padStart(5, "0")}`;
+}
+
+/** Words of the game's protocol, such as "bus_stop". */
+export function words(value: string | undefined): string | null {
+  return value ? value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ") : null;
+}
+
 export function dateTime(iso: string, timeZone?: string): string {
   if (!iso) return "Never";
   const options: Intl.DateTimeFormatOptions = { dateStyle: "medium", timeStyle: "short" };

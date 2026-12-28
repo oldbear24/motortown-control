@@ -52,7 +52,7 @@ func Register(se *core.ServeEvent, cfg kit.Config, version string) {
 }
 
 func (s *Service) config(e *core.RequestEvent) error {
-	_, err := os.Stat(filepath.Join(s.cfg.PublicDir, "download", "agent.exe"))
+	_, err := os.Stat(filepath.Join(s.cfg.PublicDir, "download", "MotorTownFleet.exe"))
 	return e.JSON(http.StatusOK, map[string]any{
 		"version": s.version, "schemaVersion": protocol.SchemaVersion, "allowRegistration": s.cfg.AllowRegistration,
 		"agentDownload": err == nil, // the container image includes the matching agent

@@ -1,23 +1,20 @@
 //go:build !windows
 
-// Package tray shows the agent in the notification area. It is available on Windows only.
+// Package tray shows the app in the notification area. It is available on Windows only.
 package tray
 
-import (
-	"context"
-	"errors"
+import "errors"
 
-	"github.com/oldbear24/motortown-control/internal/agent/runner"
-)
+// Available tells whether this system has a notification area and a start at login.
+const Available = false
 
-var errWindows = errors.New("only available on Windows")
-
+// SetAutostart is not available here.
 func SetAutostart(on bool) error {
 	if !on {
 		return nil
 	}
-	return errWindows
+	return errors.New("only available on Windows")
 }
-func Autostart() (bool, error)                          { return false, nil }
-func ShowError(string)                                  {}
-func Run(context.Context, string, runner.Options) error { return errWindows }
+
+// Autostart is always off here.
+func Autostart() (bool, error) { return false, nil }

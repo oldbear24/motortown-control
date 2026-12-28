@@ -2,6 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Loaded } from "../components/ui";
+import { ConnectAppPage } from "../features/auth/ConnectAppPage";
 import { InvitePage } from "../features/auth/InvitePage";
 import { LoginPage } from "../features/auth/LoginPage";
 import { SetupPage } from "../features/auth/SetupPage";
@@ -58,6 +59,7 @@ function SignedIn({ user }: { user: AppState["user"] }) {
     <Loaded query={companies}>
       {(list) => {
         const company = list.find((c) => c.id === selected) ?? list[0];
+        if (location.pathname === "/connect-app") return <ConnectAppPage user={user} companies={list} />;
         if (!company || location.pathname === "/welcome") return <WelcomePage user={user} hasCompany={!!company} onCreated={select} />;
         return <InCompany key={company.id} user={user} company={company} companies={list} select={select} />;
       }}

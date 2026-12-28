@@ -59,6 +59,49 @@ export interface Metrics {
   moneyBalance: number | null;
   aiDriving: boolean | null;
   paused: boolean | null;
+  // Sent by the Windows app. Absent means unknown or not applicable.
+  steering?: number;
+  clutch?: number;
+  handbrake?: boolean;
+  accelMs2?: number;
+  torqueNm?: number;
+  powerKw?: number;
+  boostBar?: number;
+  fuelRateLph?: number;
+  motorPowerRatio?: number;
+  cruiseKmh?: number;
+  limiterKmh?: number;
+  ignition?: boolean;
+  headlight?: boolean;
+  highBeam?: boolean;
+  turnSignal?: string;
+  mission?: string;
+  destination?: string;
+  weather?: string;
+  rainStrength?: number;
+  airTempC?: number;
+  timeOfDayH?: number;
+  race?: Race;
+  wheels?: Wheel[];
+}
+export interface Wheel {
+  f: number;
+  r: number;
+  tire: number;
+  brake: number;
+  damage: number;
+  surface?: string;
+}
+export interface Race {
+  kind: string;
+  position?: number;
+  racers?: number;
+  lap?: number;
+  laps?: number;
+  elapsedS: number;
+  lapS: number;
+  lastLapS?: number;
+  bestLapS?: number;
 }
 export interface LiveState extends Base {
   agent: string;

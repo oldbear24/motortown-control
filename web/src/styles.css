@@ -1,6 +1,8 @@
 @import "tailwindcss";
 @import "@fontsource-variable/overpass/wght.css";
 @import "leaflet/dist/leaflet.css";
+/* The website and the Windows app are built from different directories. */
+@source ".";
 
 /* Colours come from road signs and printed road atlases. */
 :root {

@@ -38,7 +38,7 @@ export default function TripsPage() {
     setBusy(false);
   };
   return (
-    <Page title="Trips" intro="Trips are recorded while a member drives with a connected agent." actions={<Button busy={busy} disabled={!rows.length} onClick={() => void save()}>Export CSV</Button>}>
+    <Page title="Trips" intro="Trips are recorded while a member drives with the Windows app, also without a connection." actions={<Button busy={busy} disabled={!rows.length} onClick={() => void save()}>Export CSV</Button>}>
       <div className="grid gap-3 sm:grid-cols-3">
         <Input label="From" type="date" value={filter.from} max={filter.to} onChange={(e) => setFilter({ ...filter, from: e.target.value })} />
         <Input label="To" type="date" value={filter.to} min={filter.from} onChange={(e) => setFilter({ ...filter, to: e.target.value })} />

@@ -37,7 +37,7 @@ export default function FleetPage() {
   return (
     <Page
       title="Fleet"
-      intro="Your organization's vehicles. Live data appears for vehicles driven by a member with a connected agent."
+      intro="Your organization's vehicles. Live data appears for vehicles driven by a member with the Windows app."
       actions={can.plan && <Button tone="primary" onClick={() => setEdit({ type: "truck", driverType: "self", active: true })}>Add vehicle</Button>}
     >
       <Notice tone="info">Company AI drivers have no live status: the game does not currently provide this field through verified supported sources available to this installation. You can note what you see in the game instead.</Notice>

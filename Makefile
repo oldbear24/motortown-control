@@ -11,7 +11,8 @@ web:
 server:
 	go build -o bin/ ./cmd/server
 agent:
-	go build -o bin/ ./cmd/agent ./cmd/telemetry-fixture
+	cd web && npm run build:app
+	go build -o bin/ ./cmd/agent ./cmd/app ./cmd/telemetry-fixture
 
 # Two terminals: "make dev" for the API and "cd web && npm run dev" for the pages.
 dev:

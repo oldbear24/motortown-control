@@ -2,6 +2,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Dialog, FeedbackProvider, Status, useFeedback } from "../components/ui";
 import type { TrackPoint } from "../types";
+import { answerAddress } from "./auth/ConnectAppPage";
+import { axles } from "./driving/Dashboard";
 import { CoolantMeter, LimitSign, Meter } from "./driving/gauges";
 import { gridStep } from "./map/worldMap";
 import { move, parseOptional, stopList } from "./routes/stops";
@@ -36,6 +38,23 @@ describe("gauges", () => {
     expect(screen.getByRole("img", { name: "Speed limit 80 km/h" })).toBeTruthy();
     rerender(<LimitSign limit={null} />);
     expect(screen.queryByRole("img")).toBeNull();
+  });
+});
+
+describe("wheels", () => {
+  const wheel = (f: number, r: number, damage = 0) => ({ f, r, tire: 80, brake: 200, damage });
+  it("orders axles from front to rear and wheels from left to right", () => {
+    const got = axles([wheel(-2, 1), wheel(4.1, 1), wheel(-2, -1), wheel(4, -1), wheel(-3.3, -1), wheel(-3.3, 1)]);
+    expect(got.map((a) => a.map((w) => [Math.round(w.f), w.r]))).toEqual([[[4, -1], [4, 1]], [[-2, -1], [-2, 1]], [[-3, -1], [-3, 1]]]);
+    expect(axles([wheel(1, 0), wheel(-1, 0)])).toHaveLength(2); // a motorcycle
+  });
+});
+
+describe("the answer to the Windows app", () => {
+  const state = "a".repeat(32);
+  it("goes to this PC only", () => {
+    expect(answerAddress("?port=50123", `#${state}`, "CODE")).toBe(`http://127.0.0.1:50123/callback?state=${state}&code=CODE`);
+    for (const [search, hash] of [["?port=80", `#${state}`], ["?port=1.5", `#${state}`], ["?port=evil.example", `#${state}`], ["", `#${state}`], ["?port=50123", ""], ["?port=50123", "#x&code=y"]]) expect(answerAddress(search as string, hash as string, "CODE")).toBeNull();
   });
 });
 

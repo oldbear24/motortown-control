@@ -15,9 +15,10 @@ test("the map finds the vehicle and draws the roads it drives", async ({ page })
     await page.getByLabel("Organization name").fill("Real Drivers");
     await page.getByRole("button", { name: "Create organization" }).click();
     await page.getByRole("button", { name: "Connect my PC" }).click();
+    await page.getByText("Use a pairing code instead").click();
     await page.getByRole("button", { name: "Create pairing code" }).click();
-    agent.pair(new URL(page.url()).origin, "Game PC", await page.getByTestId("pairing-code").innerText());
-    await expect(page.getByText("Game PC is paired")).toBeVisible();
+    agent.pair(new URL(page.url()).origin, "Game PC", await page.getByTestId("pairing-code").innerText(), false);
+    await expect(page.getByText("Game PC is connected")).toBeVisible();
 
     await page.goto("/map"); // open before the first position arrives
     await expect(page.getByText("This map draws itself")).toBeVisible();
@@ -52,7 +53,7 @@ test("several map images are calibrated and shown together", async ({ page }) =>
   await page.goto("/welcome");
   await page.getByLabel("Organization name").fill("Picture Map");
   await page.getByRole("button", { name: "Create organization" }).click();
-  await expect(page.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Windows app", exact: true })).toBeVisible();
 
   for (const [name, east] of [["West", 0], ["East", 2720]] as const) {
     await page.getByRole("button", { name: "Add map image" }).click();

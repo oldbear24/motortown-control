@@ -55,13 +55,13 @@ export default function OverviewPage() {
         <Panel title="My connection">
           {!mine.length ? (
             <Empty title="Your PC is not connected">
-              <p>Install the agent on the PC where you play.</p>
+              <p>Install the Windows app on the PC where you play.</p>
               <Link to="/agents" className="font-semibold text-sign underline">Connect my PC</Link>
             </Empty>
           ) : (
             <dl className="grid gap-2 [&>div]:flex [&>div]:justify-between [&>div]:gap-4">
               <div>
-                <dt>Agent</dt>
+                <dt>Windows app</dt>
                 <dd>{online ? <Status tone="good">Online</Status> : <Status tone="bad">Offline</Status>}</dd>
               </div>
               <div>
@@ -88,7 +88,7 @@ export default function OverviewPage() {
               ))}
             </Table>
           ) : (
-            <p className="text-soft">Trips appear here after somebody drives with a connected agent.</p>
+            <p className="text-soft">Trips appear here after somebody drives with the Windows app.</p>
           )}
         </Panel>
         <div className="grid content-start gap-5">

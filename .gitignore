@@ -2,6 +2,9 @@
 /bin/
 /dist/
 /web/dist/
+/cmd/app/dist/*
+!/cmd/app/dist/placeholder.txt
+*.syso
 /web/node_modules/
 /web/test-results/
 /web/playwright-report/

@@ -233,7 +233,7 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
             <TextArea label="Notes" maxLength={2000} value={draft.notes} onChange={(e) => update({ notes: e.target.value })} />
           </fieldset>
           {stops.length > 0 && <Copy text={stopList(draft.name, stops, loop)} label="Copy stop list for the game" />}
-          {!layers.graphs.length && <Notice tone="info">Without road data, only straight lines are possible. An administrator can add roads under Agents.</Notice>}
+          {!layers.graphs.length && <Notice tone="info">Without road data, only straight lines are possible. An administrator can add roads under App.</Notice>}
         </div>
       </form>
     </div>

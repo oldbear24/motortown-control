@@ -12,7 +12,7 @@ import { roleHelp, roleNames } from "./roles";
 const auditText: Record<string, string> = {
   "company.create": "created the organization", "company.export": "exported the data", "invitation.create": "created an invitation", "invitation.revoke": "withdrew an invitation", "member.join": "joined",
   "member.role": "changed a role", "member.remove": "removed a member", "member.share_location": "changed location sharing", "pairing.code": "created a pairing code", "agent.pair": "connected a PC", "agent.unpair": "disconnected a PC",
-  "agent.revoke": "revoked an agent", "agent.rotate": "renewed an agent credential", "integration.discord": "changed Discord alerts", "route_graph.upload": "added roads", "map.clear_driven": "cleared the driven roads",
+  "agent.revoke": "revoked a PC", "agent.rotate": "renewed an agent credential", "integration.discord": "changed Discord alerts", "route_graph.upload": "added roads", "map.clear_driven": "cleared the driven roads",
 };
 
 export default function CompanyPage() {
@@ -34,7 +34,7 @@ export default function CompanyPage() {
   const remove = async (m: Membership) => {
     const self = m.user === user.id;
     const name = memberName(m.user);
-    if (!(await confirm({ title: self ? `Leave ${company.name}?` : `Remove ${name}?`, body: "Their agents are disconnected at once and they lose access. Recorded trips stay in the organization.", action: self ? "Leave organization" : "Remove member" }))) return;
+    if (!(await confirm({ title: self ? `Leave ${company.name}?` : `Remove ${name}?`, body: "Their PCs are disconnected at once and they lose access. Recorded trips stay in the organization.", action: self ? "Leave organization" : "Remove member" }))) return;
     await act(() => call("DELETE", `/members/${m.id}`), self ? "You left the organization" : "Member removed");
     if (self) await client.invalidateQueries({ queryKey: ["companies"] });
   };

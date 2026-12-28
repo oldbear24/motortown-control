@@ -17,10 +17,12 @@ import (
 
 // Connection states.
 const (
+	Local        = "local" // no organization: everything stays on this PC
 	Connecting   = "connecting"
 	Online       = "online"
 	Offline      = "offline"
 	Unauthorized = "unauthorized"
+	Outdated     = "outdated" // the server is older than this app
 )
 
 // Status is written to status.json for the other commands and the tray.
@@ -43,7 +45,9 @@ type Status struct {
 	ReceiveDropped  int64              `json:"receiveDropped"`
 	QueuedSamples   int64              `json:"queuedSamples"`
 	DroppedSamples  int64              `json:"droppedSamples"`
-	SpoolBytes      int64              `json:"spoolBytes"`
+	StoreBytes      int64              `json:"storeBytes"`
+	Company         string             `json:"company"`
+	Server          string             `json:"server"`
 	LastUpload      *time.Time         `json:"lastUpload"`
 	UploadLatencyMs *int64             `json:"uploadLatencyMs"`
 	SharePosition   *bool              `json:"sharePosition"`
@@ -102,7 +106,11 @@ func Print(w io.Writer, s Status, running bool) {
 	for reason, n := range s.Invalid {
 		fmt.Fprintf(w, "            %d x %s\n", n, reason)
 	}
-	fmt.Fprintf(w, "Queue:      %d samples waiting, %d dropped, %d KB on disk\n", s.QueuedSamples, s.DroppedSamples, s.SpoolBytes/1024)
+	if s.Connection == Local {
+		fmt.Fprintf(w, "Storage:    %d MB on this PC\n", s.StoreBytes>>20)
+	} else {
+		fmt.Fprintf(w, "Queue:      %d samples waiting, %d dropped, %d MB on this PC\n", s.QueuedSamples, s.DroppedSamples, s.StoreBytes>>20)
+	}
 	if s.UploadLatencyMs != nil {
 		fmt.Fprintf(w, "Upload:     %d ms\n", *s.UploadLatencyMs)
 	}

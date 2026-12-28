@@ -1,0 +1,106 @@
+import { type Page, expect, test } from "@playwright/test";
+import { TestApp } from "./agent";
+
+test.describe.configure({ mode: "serial" });
+test.setTimeout(150_000);
+
+const app = new TestApp(43_351);
+let page: Page;
+const problems: string[] = [];
+
+const open = (view: string) => page.getByRole("button", { name: view, exact: true }).click();
+
+test.beforeAll(async ({ browser }) => {
+  page = await (await browser.newContext({ viewport: { width: 1200, height: 800 } })).newPage();
+  page.on("pageerror", (e) => problems.push(e.message));
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+});
+test.afterAll(() => app.dispose());
+
+test("the app works without an account", async () => {
+  await page.goto(await app.start());
+  await expect(page.getByText("Waiting for the game").first()).toBeVisible();
+  await expect(page.getByText("No account needed")).toBeVisible();
+  await expect(page.locator("dd", { hasText: "43351" })).toBeVisible(); // the port for the game
+  app.drive(2);
+  await expect(page.getByRole("heading", { name: "DEMO Semi Truck" })).toBeVisible();
+  await expect(page.getByText("Coolant temperature").first()).toBeVisible();
+  await expect(page.getByRole("list", { name: "Axles from front to rear" }).getByRole("listitem")).toHaveCount(3);
+  await expect(page.getByText("Torque")).toBeVisible();
+  // The styles of the shared components are part of the app build.
+  const sign = page.getByRole("img", { name: "Speed limit 90 km/h" });
+  expect(await sign.evaluate((e) => [getComputedStyle(e).width, getComputedStyle(e).borderRadius !== "0px"])).toEqual(["80px", true]);
+  await expect(page.getByText("Surroundings")).toBeVisible();
+  await open("Map");
+  await expect(page.locator(".vehicle-marker", { hasText: "You" })).toContainText("km/h");
+  await expect(page.locator(".leaflet-driven-pane")).toHaveAttribute("data-pieces", /^[1-9]\d+$/, { timeout: 60_000 });
+  await open("Trips");
+  await expect(page.getByRole("row", { name: /DEMO Semi Truck/ })).toContainText("Only on this PC");
+});
+
+test("a drive survives closing the app", async () => {
+  app.park();
+  await app.stop();
+  await page.goto(await app.start());
+  await open("Trips");
+  const trip = page.getByRole("row", { name: /DEMO Semi Truck/ });
+  await expect(trip).toBeVisible();
+  await expect(trip).not.toContainText("In progress");
+  await trip.getByRole("button").click();
+  await expect(page.getByText("Measured from positions")).toBeVisible();
+  await expect(page.locator(".leaflet-trail-pane path").first()).toBeAttached();
+});
+
+test("it is connected through the browser and sends the earlier drive", async ({ browser, baseURL }) => {
+  await open("Connection");
+  await page.getByLabel("Address of the website").fill("http://localhost:1");
+  await page.getByRole("button", { name: "Sign in with the browser" }).click();
+  await expect(page.getByText("The server cannot be reached.")).toBeVisible();
+  await page.getByLabel("Address of the website").fill(baseURL ?? "");
+  await page.getByLabel("Name of this PC").fill("Game PC");
+  await expect(page.getByLabel("Also send my earlier trips (1)")).toBeChecked();
+  await page.getByRole("button", { name: "Sign in with the browser" }).click();
+  await expect(page.getByText("Waiting for the browser")).toBeVisible();
+
+  const web = await (await browser.newContext()).newPage();
+  web.on("console", (m) => m.type() === "error" && !/status of 4\d\d/.test(m.text()) && problems.push(m.text()));
+  await web.goto(await app.opened());
+  await web.getByLabel("E-mail").fill("owner@example.test");
+  await web.getByLabel("Password").fill("owner test password");
+  await web.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(web.getByRole("heading", { name: "Connect “Game PC”" })).toBeVisible();
+  await web.getByLabel("Organization", { exact: true }).selectOption("new");
+  await web.getByLabel("Name of the new organization").fill("App Drivers");
+  await web.getByRole("button", { name: "Connect this PC" }).click();
+  await expect(web.getByRole("heading", { name: "Your PC is connected" })).toBeVisible();
+
+  await expect(page.getByRole("heading", { name: "App Drivers" })).toBeVisible();
+  await expect(page.getByText("Sending to your organization").first()).toBeVisible();
+  await open("Trips");
+  await expect(page.getByRole("row", { name: /DEMO Semi Truck/ })).toContainText("Sent");
+
+  // The website shows the drive that took place before the account existed.
+  await web.goto(`${baseURL}/trips`);
+  await expect(web.getByRole("row", { name: /DEMO Semi Truck/ })).toBeVisible({ timeout: 45_000 });
+  app.drive(1);
+  await web.goto(`${baseURL}/driving`);
+  await expect(web.getByText("Tyres and brakes")).toBeVisible();
+  await expect(web.getByRole("list", { name: "Axles from front to rear" }).getByRole("listitem")).toHaveCount(3);
+  await web.context().close();
+});
+
+test("disconnecting returns to local recording", async () => {
+  await open("Connection");
+  await page.getByRole("button", { name: "Disconnect" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
+  await expect(page.getByRole("heading", { name: "Connect to an organization" })).toBeVisible();
+  await open("Driving");
+  await expect(page.getByRole("heading", { name: "DEMO Tipper" })).toBeVisible();
+  expect(problems.filter((p) => !p.includes("400"))).toEqual([]);
+});
+
+test("the interface refuses other websites", async ({ request }) => {
+  const base = new URL(page.url()).origin;
+  expect((await request.post(`${base}/local/disconnect`)).status()).toBe(403);
+  expect((await request.get(`${base}/local/state`, { headers: { Host: "evil.example" } })).status()).toBe(403);
+});

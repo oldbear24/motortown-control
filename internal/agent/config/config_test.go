@@ -28,7 +28,7 @@ func TestValidate(t *testing.T) {
 		"opted in":      {func(c *Config) { c.ListenAddress, c.AllowLAN = "0.0.0.0:33330", true }, true},
 		"low port":      {func(c *Config) { c.ListenAddress = "127.0.0.1:80" }, false},
 		"host name":     {func(c *Config) { c.ListenAddress = "localhost:33330" }, false},
-		"no spool":      {func(c *Config) { c.SpoolMaxMB = 0 }, false},
+		"no storage":    {func(c *Config) { c.StoreMaxMB = 0 }, false},
 		"too many msgs": {func(c *Config) { c.SampleMillis = 10 }, false},
 	} {
 		cfg := Default()

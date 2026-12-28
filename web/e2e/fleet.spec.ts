@@ -23,10 +23,11 @@ async function person(browser: Browser, name: string): Promise<Page> {
 async function connect(page: Page, agent: TestAgent, pc: string, vehicle: number): Promise<void> {
   await page.goto("/agents");
   await page.getByRole("button", { name: "Connect my PC" }).click();
+  await page.getByText("Use a pairing code instead").click();
   await page.getByRole("button", { name: "Create pairing code" }).click();
   const code = await page.getByTestId("pairing-code").innerText();
   agent.pair(new URL(page.url()).origin, pc, code);
-  await expect(page.getByText(`${pc} is paired`)).toBeVisible();
+  await expect(page.getByText(`${pc} is connected`)).toBeVisible();
   agent.start(vehicle);
   await expect(page.getByText("Everything works. Your vehicle is on the map.")).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
@@ -80,7 +81,7 @@ test("she invites a friend, who registers and sees her on the map", async () => 
   await petr.getByLabel("Password").fill("petr test password");
   await expect(petr.getByLabel("Show my position on the shared map")).toBeChecked();
   await petr.getByRole("button", { name: "Join Lomnice Transport" }).click();
-  await expect(petr.getByRole("heading", { name: "Agents", exact: true })).toBeVisible();
+  await expect(petr.getByRole("heading", { name: "Windows app", exact: true })).toBeVisible();
   await petr.goto("/map");
   await expect(petr.locator(".vehicle-marker", { hasText: "Olga Owner" })).toContainText("km/h");
 });
@@ -159,7 +160,7 @@ test("a stopped agent becomes a last known position, a revoked one disappears", 
   await expect(olga.locator(".vehicle-marker.old", { hasText: "Petr Friend" })).toContainText("Last seen", { timeout: 30_000 });
   await olga.goto("/agents");
   await olga.getByRole("button", { name: "Revoke Petr PC" }).click();
-  await olga.getByRole("button", { name: "Revoke agent" }).click();
+  await olga.getByRole("button", { name: "Revoke access" }).click();
   await expect(olga.getByRole("row", { name: /Petr PC/ })).toHaveCount(0);
   await olga.goto("/map");
   await expect(olga.locator(".vehicle-marker", { hasText: "Olga Owner" })).toBeVisible();

@@ -20,16 +20,16 @@ export default function SettingsPage() {
   const now = useNow();
   const [adding, setAdding] = useState(false);
   const revoke = async (a: Agent) => {
-    if (!(await confirm({ title: `Revoke ${a.name}?`, body: "The PC can no longer send data and must be paired again. Recorded trips are kept.", action: "Revoke agent" }))) return;
+    if (!(await confirm({ title: `Revoke ${a.name}?`, body: "The PC can no longer send data and must be connected again. Recorded trips are kept.", action: "Revoke access" }))) return;
     try {
       await call("POST", "/agents/revoke", { agentId: a.id });
-      say("Agent revoked");
+      say("Access revoked");
     } catch (e) {
       fail(e);
     }
   };
   return (
-    <Page title="Agents" intro="The agent is a small Windows program. It reads the game's telemetry on your PC and sends it here." actions={<Button tone="primary" onClick={() => setAdding(true)}>Connect my PC</Button>}>
+    <Page title="Windows app" intro="The app shows and records your drives on your PC. Connected to an organization, it also sends them here." actions={<Button tone="primary" onClick={() => setAdding(true)}>Connect my PC</Button>}>
       <Panel title="Connected PCs">
         <Loaded query={agents}>
           {(all) => {
@@ -39,7 +39,7 @@ export default function SettingsPage() {
                 <p>Every member connects the PC on which they play.</p>
               </Empty>
             ) : (
-              <Table caption="Agents" head={["PC", "Connection", "Game", "Waiting", "Dropped", "Version", ""]}>
+              <Table caption="Connected PCs" head={["PC", "Connection", "Game", "Waiting", "Dropped", "Version", ""]}>
                 {active.map((a) => {
                   const online = agentOnline(a, now, thresholds);
                   return (
@@ -108,13 +108,19 @@ function AddAgent({ open, onClose, agents }: { open: boolean; onClose: () => voi
   const { company, user, thresholds } = useApp();
   const { fail } = useFeedback();
   const now = useNow();
+  const [opened, setOpened] = useState(now);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setOpened(now);
+  }
   const config = useQuery({ queryKey: ["config"], staleTime: 60_000, queryFn: () => call<{ agentDownload: boolean }>("GET", "/config") });
-  const [code, setCode] = useState<{ code: string; expiresAt: string; createdAt: number } | null>(null);
+  const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
     try {
-      setCode({ ...(await call<{ code: string; expiresAt: string }>("POST", "/pairing/codes", { company: company.id })), createdAt: now });
+      setCode(await call<{ code: string; expiresAt: string }>("POST", "/pairing/codes", { company: company.id }));
     } catch (e) {
       fail(e);
     }
@@ -125,49 +131,30 @@ function AddAgent({ open, onClose, agents }: { open: boolean; onClose: () => voi
     onClose();
   };
   const left = code ? Math.max(0, Math.round((Date.parse(code.expiresAt) - now) / 1000)) : 0;
-  const paired = code && agents.find((a) => a.registeredBy === user.id && parseTime(a.created) >= code.createdAt - 5000);
+  // A PC that was connected after this window was opened.
+  const paired = agents.find((a) => a.registeredBy === user.id && !a.revokedAt && parseTime(a.created) >= opened - 5000);
   const online = !!paired && agentOnline(paired, now, thresholds);
-  const command = `.\\agent.exe pair --server ${window.location.origin}`;
   return (
     <Dialog title="Connect my PC" open={open} onClose={close} wide>
       <ol className="grid list-decimal gap-5 pl-5 marker:font-bold">
         <li>
           {config.data?.agentDownload ? (
             <>
-              Download both files into the same folder on your gaming PC:{" "}
-              <a href="/download/agent.exe" download className="font-semibold text-sign underline">agent.exe</a> and{" "}
-              <a href="/download/MotorTownFleetAgent.exe" download className="font-semibold text-sign underline">MotorTownFleetAgent.exe</a>. The programs are not signed, so Windows may ask whether you trust them.
+              <a href="/download/MotorTownFleet.exe" download className="font-semibold text-sign underline">Download MotorTownFleet.exe</a> on your gaming PC and start it. The program is not signed, so Windows may ask whether you trust it.
             </>
           ) : (
-            <>Copy <code>agent.exe</code> and <code>MotorTownFleetAgent.exe</code> into the same folder on your gaming PC.</>
-          )}{" "}
-          Open a terminal in that folder and run:
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <code className="rounded bg-sunken px-2 py-1.5 break-all">{command}</code>
-            <Copy text={command} label="Copy command" />
-          </div>
+            <>Start <code>MotorTownFleet.exe</code> on your gaming PC.</>
+          )}
+          {company.isDemo && <> For this demo, start it with <code className="rounded bg-sunken px-2 py-1">MotorTownFleet.exe --demo</code>. It then simulates a drive.</>}
         </li>
         <li>
-          Enter this code when the agent asks for it:
-          <div className="mt-2">
-            {!code ? (
-              <Button tone="primary" busy={busy} onClick={() => void create()}>Create pairing code</Button>
-            ) : paired ? (
-              <Status tone="good">{paired.name} is paired</Status>
-            ) : left > 0 ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <strong className="rounded bg-sunken px-3 pt-2 pb-1 text-xl tracking-wide" data-testid="pairing-code">{code.code}</strong>
-                <Copy text={code.code} label="Copy code" />
-                <span className="text-soft">Works once, for {Math.ceil(left / 60)} more minutes</span>
-              </div>
-            ) : (
-              <Button busy={busy} onClick={() => void create()}>The code expired. Create a new one</Button>
-            )}
+          In the app, open <strong>Connection</strong>, enter this address and choose <strong>Sign in with the browser</strong>:
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <code className="rounded bg-sunken px-2 py-1.5 break-all">{window.location.origin}</code>
+            <Copy text={window.location.origin} label="Copy address" />
           </div>
         </li>
-        {company.isDemo ? (
-          <li>Start the simulator with <code className="rounded bg-sunken px-2 py-1">.\agent.exe run --demo</code>. No game is needed.</li>
-        ) : (
+        {!company.isDemo && (
           <li>
             In the game open <strong>Options, Gameplay</strong> and set:
             <dl className="mt-2 grid max-w-md grid-cols-[auto_1fr] gap-x-6 gap-y-1 rounded bg-ground p-3">
@@ -179,14 +166,31 @@ function AddAgent({ open, onClose, agents }: { open: boolean; onClose: () => voi
           </li>
         )}
         <li>
-          {company.isDemo ? "Wait for the connection." : <>Start <code>MotorTownFleetAgent.exe</code> and take the driver's seat of a vehicle.</>}
+          {company.isDemo ? "Wait for the connection." : "Take the driver's seat of a vehicle."}
           <ul className="mt-2 grid gap-1" aria-live="polite">
-            <li><Status tone={paired ? "good" : "idle"}>{paired ? "PC paired" : "Waiting for pairing"}</Status></li>
-            <li><Status tone={online ? "good" : "idle"}>{online ? "Agent online" : "Waiting for the agent"}</Status></li>
+            <li><Status tone={paired ? "good" : "idle"}>{paired ? `${paired.name} is connected` : "Waiting for the connection"}</Status></li>
+            <li><Status tone={online ? "good" : "idle"}>{online ? "App online" : "Waiting for the app"}</Status></li>
             <li><Status tone={paired?.gameState === "receiving" ? "good" : paired?.gameState === "invalid" ? "bad" : "idle"}>{paired?.gameState === "receiving" ? "Telemetry received" : paired?.gameState === "invalid" ? "Select the Motor Town v1 format" : "Waiting for telemetry"}</Status></li>
           </ul>
         </li>
       </ol>
+      <details className="mt-5 border-t border-line pt-4">
+        <summary className="font-semibold">Use a pairing code instead</summary>
+        <div className="mt-3 grid justify-items-start gap-3">
+          <p>For the command line version. Enter this code after <code className="rounded bg-sunken px-2 py-1 break-all">agent pair --server {window.location.origin}{company.isDemo ? " --demo" : ""}</code></p>
+          {!code ? (
+            <Button busy={busy} onClick={() => void create()}>Create pairing code</Button>
+          ) : left > 0 ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <strong className="rounded bg-sunken px-3 pt-2 pb-1 text-xl tracking-wide" data-testid="pairing-code">{code.code}</strong>
+              <Copy text={code.code} label="Copy code" />
+              <span className="text-soft">Works once, for {Math.ceil(left / 60)} more minutes</span>
+            </div>
+          ) : (
+            <Button busy={busy} onClick={() => void create()}>The code expired. Create a new one</Button>
+          )}
+        </div>
+      </details>
       {paired?.gameState === "receiving" && <div className="mt-5"><Notice tone="info">Everything works. Your vehicle is on the map.</Notice></div>}
     </Dialog>
   );
