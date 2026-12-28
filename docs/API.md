@@ -1,0 +1,54 @@
+# Application API, version 1
+
+Prefix `/api/fleet/v1`. JSON bodies; unknown fields are rejected. Signed-in users send `Authorization: Bearer <PocketBase
+token>`, agents `Authorization: Bearer mtfa_…`. Reading lists and simple edits use PocketBase's
+[record API](https://pocketbase.io/docs/api-records/) under `/api/collections/…` with the rules from the migrations.
+
+Errors: `{"code": "forbidden", "message": "Your role does not allow this action.", "requestId": "…"}`. The ID is also in the
+`X-Request-Id` header. Items of other organizations answer `404`, like missing ones.
+
+| Method and path | Who | Purpose |
+|---|---|---|
+| GET `/health`, `/config` | Everybody | Health; version and enabled features |
+| POST `/register` | Everybody, if enabled | Create an account |
+| POST `/companies` | User | Create an organization |
+| GET `/companies/{id}/export` | Owner, administrator | All data as JSON |
+| POST `/companies/{id}/delete` | Owner | Delete; needs `confirmName` |
+| POST `/invitations`, `/invitations/{id}/revoke` | Owner, administrator | Create (the token is returned once), withdraw |
+| POST `/invitations/preview`, `/invitations/accept` | Holder of the link | Show; join, optionally with a new account |
+| PATCH, DELETE `/members/{id}` | Owner, administrator, oneself | Change a role; remove or leave |
+| POST `/members/share` | Member | Own location sharing on or off |
+| POST `/pairing/codes` | Member | One-time code for an own agent |
+| POST `/agents/revoke` | Owner, administrator, agent's user | Revoke an agent |
+| POST `/agents/pair` | Holder of a code | Enroll; returns the credential once |
+| POST `/agents/heartbeat`, `/telemetry`, `/rotate`, `/unpair` | Agent | State, samples, new credential, give up access |
+| GET `/capabilities?company=` | Member | Available data, thresholds, retention, server time |
+| GET `/live/history?agent=&minutes=` | Member | Detailed samples of up to 60 minutes |
+| POST `/sessions/{id}/vehicle` | Driver, dispatcher and above | Link a session to a fleet vehicle |
+| GET `/trips/{id}/track` | Member | Up to 2,000 track points; `break` marks gaps |
+| PATCH `/trips/{id}` | Driver, dispatcher and above | `earnings`, `costs`, `notes`; `null` means unknown |
+| GET `/trips/export?company=&from=&to=` | Member | CSV |
+| GET `/analytics/summary?company=&from=&to=` | Member | Totals with the number of trips that have a value |
+| POST `/routes/save` | Dispatcher and above | Save a route with all stops; `updated` detects conflicts |
+| POST `/routes/preview` | Member | Legs, distance and estimates |
+| POST `/route-graphs`, GET `/route-graphs/{id}/geometry` | Administrator; member | Import roads; lines for drawing |
+| GET, POST `/integrations/discord` | Owner, administrator | State; configuration. The URL is never returned |
+| POST `/notifications/read` | Member | Mark own notifications as read |
+| GET `/ops/metrics` | Superuser | Row counts, job state, database size, newest backup |
+
+## Telemetry batch
+
+Up to 200 samples and 512 KB. Types: [`internal/shared/protocol`](../internal/shared/protocol/protocol.go).
+
+```json
+{
+  "schemaVersion": 1, "batchId": "uuid", "agentSessionId": "uuid", "sessionOrdinal": 12,
+  "sentAt": "2026-12-28T15:00:01Z", "sessionEnded": false,
+  "samples": [{ "sequence": 1, "capturedAt": "2026-12-28T15:00:00Z", "source": "native_udp", "speedKmh": 72.0,
+                "coolantTempC": 91.5, "fuelL": null, "position": { "x": 123.45, "y": -60.0, "z": 1.0 }, "isDriving": true }]
+}
+```
+
+Distances are metres, `null` means not available. The answer
+`{"accepted": 1, "duplicates": 0, "rejected": 0, "highestSequence": 1, …}` means that the batch is stored durably. Agents
+repeat a batch after `429`, `5xx` and connection failures, and drop it after other `4xx` answers.
