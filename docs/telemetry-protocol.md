@@ -53,6 +53,8 @@ it knows and ignores a longer tail. Any other major version is rejected.
 | `cargoWeightKg` | cargo weight | 1.1 | this vehicle only |
 | `trailerCargoWeightKg`, `trailerCount` | trailers | 1.2 | null before 1.2 |
 | `destinationDistanceM` | route distance | 1.1 | −1 → null |
+| `coolantTempC` | engine coolant temperature | 1.1 | none; the game simulates it only in driving and race modes |
+| `engineOverheated` | flags2 bit 2 | 1.1 | the game's own warning, no threshold of ours |
 | `speedLimitKmh` | road limit | 1.1 | 0 → null |
 | `aiDriving` | flags2 bit 1 | 1.1 | autopilot of the player's **own** vehicle |
 | `moneyBalance` | money | 1.1 | the player's own balance; opt-in, off by default |

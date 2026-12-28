@@ -77,6 +77,7 @@ type Sample struct {
 	DestinationDistanceM *float64 `json:"destinationDistanceM"`
 	EngineDamage         *float64 `json:"engineDamage"`
 	CoolantTempC         *float64 `json:"coolantTempC"`
+	EngineOverheated     *bool    `json:"engineOverheated"`
 	MoneyBalance         *int64   `json:"moneyBalance"`
 
 	IsDriving bool  `json:"isDriving"`

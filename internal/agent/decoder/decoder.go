@@ -45,6 +45,7 @@ const (
 // Flags2 bits of the v1.1 block.
 const (
 	Flag2AIDriving       = 1 << 1
+	Flag2Overheated      = 1 << 2
 	Flag2TrailerAttached = 1 << 13
 )
 

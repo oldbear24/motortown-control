@@ -1,0 +1,271 @@
+// Package trips derives trips from stored samples and serves trip data.
+package trips
+
+import (
+	"math"
+	"time"
+
+	"github.com/oldbear24/motortown-control/internal/shared/protocol"
+	"github.com/oldbear24/motortown-control/internal/shared/units"
+)
+
+// Point is the part of a sample that trip calculation needs. nil means unknown.
+type Point struct {
+	Seq        int64
+	At         time.Time
+	Pos        *protocol.Position
+	SpeedKmh   *float64
+	RPM        *float64
+	FuelL      *float64
+	FuelPct    *float64
+	EnergyKwh  *float64
+	OdometerKm *float64
+	Money      *int64
+	CoolantC   *float64
+	Overheated *bool
+	Paused     bool
+}
+
+// Rules of the calculation. They are constants so that a trip can be reproduced.
+const (
+	maxGap       = 2 * time.Minute  // a longer hole ends the trip
+	idleSplit    = 10 * time.Minute // standing longer than this ends the trip
+	gapNotice    = 5 * time.Second  // holes above this are reported in the quality data
+	movingKmh    = 2.0
+	minDistanceM = 100.0
+	minCoverage  = 0.9 // share of driving time a distance method must cover
+	maxFuelLps   = 1.0 // faster drops are not consumption (sale, vehicle reset)
+)
+
+// Quality describes how trustworthy a trip is.
+type Quality struct {
+	PositionCoverage float64 `json:"positionCoverage"`
+	OdometerCoverage float64 `json:"odometerCoverage"`
+	SpeedCoverage    float64 `json:"speedCoverage"`
+	GapSeconds       float64 `json:"gapSeconds"`
+	PositionJumps    int     `json:"positionJumps"`
+	Refuels          int     `json:"refuels"`
+	FuelAnomalies    int     `json:"fuelAnomalies"`
+}
+
+// Trip is one calculated trip. Nil values are unknown, never zero.
+type Trip struct {
+	First, Last    int // indexes into the input
+	Active         bool
+	DurationS      float64
+	MovingS        float64
+	PausedS        float64
+	DistanceM      *float64
+	DistanceMethod string
+	OdometerM      *float64
+	MaxSpeedKmh    *float64
+	AvgMovingKmh   *float64
+	FuelUsedL      *float64
+	EnergyUsedKwh  *float64
+	BalanceChange  *int64
+	Quality        Quality
+}
+
+func distance(a, b *protocol.Position) float64 {
+	return math.Sqrt((a.X-b.X)*(a.X-b.X) + (a.Y-b.Y)*(a.Y-b.Y) + (a.Z-b.Z)*(a.Z-b.Z))
+}
+
+// plausibleM is the furthest a vehicle can have moved in dt. It allows for speed changes
+// between samples, and rejects teleports, respawns and map transitions.
+func plausibleM(a, b *Point, dt float64) float64 {
+	if a.SpeedKmh == nil || b.SpeedKmh == nil {
+		return 140 * dt // about 500 km/h
+	}
+	return (units.KmhToMs(math.Max(*a.SpeedKmh, *b.SpeedKmh))*1.5 + 15) * dt
+}
+
+func moving(pts []Point, i int) bool {
+	p := &pts[i]
+	if p.Paused {
+		return false
+	}
+	if p.SpeedKmh != nil {
+		return *p.SpeedKmh >= movingKmh
+	}
+	if i == 0 || p.Pos == nil || pts[i-1].Pos == nil {
+		return false
+	}
+	dt := p.At.Sub(pts[i-1].At).Seconds()
+	d := distance(p.Pos, pts[i-1].Pos)
+	return dt > 0 && d/dt >= units.KmhToMs(movingKmh) && d <= plausibleM(&pts[i-1], p, dt)
+}
+
+// Compute splits ordered points of one session into trips. sessionOpen tells whether more
+// data may follow. The result depends only on the input.
+func Compute(pts []Point, sessionOpen bool) []Trip {
+	type span struct{ first, last int }
+	var spans []span
+	cur := -1 // index in spans of the open span, or -1
+	idle := 0.0
+	for i := range pts {
+		if i > 0 {
+			dt := pts[i].At.Sub(pts[i-1].At)
+			switch {
+			case dt > maxGap:
+				cur, idle = -1, 0
+			case !pts[i].Paused:
+				idle += math.Max(0, dt.Seconds())
+			}
+			if cur >= 0 && idle > idleSplit.Seconds() && !moving(pts, i) {
+				cur = -1
+			}
+		}
+		if !moving(pts, i) {
+			continue
+		}
+		if cur < 0 {
+			first := i
+			if i > 0 && pts[i].At.Sub(pts[i-1].At) <= gapNotice {
+				first = i - 1
+			}
+			spans = append(spans, span{first, i})
+			cur = len(spans) - 1
+		}
+		spans[cur].last = i
+		idle = 0
+	}
+	var out []Trip
+	for n, sp := range spans {
+		t := measure(pts[sp.first : sp.last+1])
+		t.First, t.Last = sp.first, sp.last
+		t.Active = sessionOpen && n == cur
+		if t.DistanceM != nil && *t.DistanceM >= minDistanceM {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func measure(pts []Point) Trip {
+	var t Trip
+	t.DurationS = pts[len(pts)-1].At.Sub(pts[0].At).Seconds()
+	var posM, odoM, speedM, posT, odoT, speedT, active, fuel, energy float64
+	var fuelKnown, energyKnown bool
+	for i := range pts {
+		b := &pts[i]
+		if b.SpeedKmh != nil && !b.Paused && (t.MaxSpeedKmh == nil || *b.SpeedKmh > *t.MaxSpeedKmh) {
+			t.MaxSpeedKmh = protocol.Ptr(*b.SpeedKmh)
+		}
+		if i == 0 {
+			continue
+		}
+		a := &pts[i-1]
+		dt := b.At.Sub(a.At).Seconds()
+		if dt <= 0 {
+			continue
+		}
+		if dt > gapNotice.Seconds() {
+			t.Quality.GapSeconds += dt
+		}
+		if a.FuelL != nil && b.FuelL != nil {
+			fuelKnown = true
+			fuel += consumption(*a.FuelL, *b.FuelL, dt, &t.Quality)
+		}
+		if a.EnergyKwh != nil && b.EnergyKwh != nil {
+			energyKnown = true
+			energy += consumption(*a.EnergyKwh, *b.EnergyKwh, dt, &t.Quality)
+		}
+		if a.Paused || b.Paused {
+			t.PausedS += dt
+			continue
+		}
+		active += dt
+		if moving(pts, i) {
+			t.MovingS += dt
+		}
+		limit := plausibleM(a, b, dt)
+		if a.Pos != nil && b.Pos != nil {
+			posT += dt
+			if d := distance(a.Pos, b.Pos); d <= limit {
+				posM += d
+			} else {
+				t.Quality.PositionJumps++
+			}
+		}
+		if a.OdometerKm != nil && b.OdometerKm != nil {
+			odoT += dt
+			if d := (*b.OdometerKm - *a.OdometerKm) * 1000; d >= 0 && d <= limit {
+				odoM += d
+			}
+		}
+		if a.SpeedKmh != nil && b.SpeedKmh != nil {
+			speedT += dt
+			speedM += units.KmhToMs((*a.SpeedKmh+*b.SpeedKmh)/2) * dt
+		}
+	}
+	if active > 0 {
+		t.Quality.PositionCoverage = units.Round(posT/active, 3)
+		t.Quality.OdometerCoverage = units.Round(odoT/active, 3)
+		t.Quality.SpeedCoverage = units.Round(speedT/active, 3)
+		switch {
+		case posT/active >= minCoverage:
+			t.DistanceM, t.DistanceMethod = protocol.Ptr(units.Round(posM, 1)), "position"
+		case odoT/active >= minCoverage:
+			t.DistanceM, t.DistanceMethod = protocol.Ptr(units.Round(odoM, 1)), "odometer"
+		case speedT/active >= minCoverage:
+			t.DistanceM, t.DistanceMethod = protocol.Ptr(units.Round(speedM, 1)), "speed_estimate"
+		}
+		if odoT/active >= minCoverage {
+			t.OdometerM = protocol.Ptr(units.Round(odoM, 1))
+		}
+	}
+	if t.DistanceM != nil && t.MovingS > 0 {
+		t.AvgMovingKmh = protocol.Ptr(units.Round(*t.DistanceM/t.MovingS*3.6, 1))
+	}
+	if fuelKnown {
+		t.FuelUsedL = protocol.Ptr(units.Round(fuel, 3))
+	}
+	if energyKnown {
+		t.EnergyUsedKwh = protocol.Ptr(units.Round(energy, 3))
+	}
+	if a, b := pts[0].Money, pts[len(pts)-1].Money; a != nil && b != nil {
+		t.BalanceChange = protocol.Ptr(*b - *a)
+	}
+	return t
+}
+
+// consumption returns the used amount between two readings. A rising level is a refuel,
+// never negative consumption. An implausibly fast drop is reported, not counted.
+func consumption(before, after, dt float64, q *Quality) float64 {
+	d := before - after
+	switch {
+	case d < -0.01:
+		q.Refuels++
+		return 0
+	case d <= 0:
+		return 0
+	case d > maxFuelLps*dt+0.5:
+		q.FuelAnomalies++
+		return 0
+	}
+	return d
+}
+
+// Downsample keeps the points that describe a track: the first, the last when final is
+// set, and points at least 5 seconds and 5 metres apart. Results for a growing input only
+// ever get longer, so stored breadcrumbs stay valid.
+func Downsample(pts []Point, final bool) []Point {
+	const every, minMove = 5 * time.Second, 5.0
+	var out []Point
+	for i := range pts {
+		if len(out) > 0 {
+			last := &out[len(out)-1]
+			if pts[i].At.Sub(last.At) < every {
+				continue
+			}
+			if pts[i].Pos != nil && last.Pos != nil && distance(pts[i].Pos, last.Pos) < minMove {
+				continue
+			}
+		}
+		out = append(out, pts[i])
+	}
+	if n := len(pts); final && n > 0 && out[len(out)-1].Seq != pts[n-1].Seq {
+		out = append(out, pts[n-1])
+	}
+	return out
+}
