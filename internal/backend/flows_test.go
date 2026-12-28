@@ -2,6 +2,7 @@ package backend_test
 
 import (
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -564,7 +565,7 @@ func TestCompanyDeletion(t *testing.T) {
 	e.Must(400, "POST", api+"/companies/"+f.company+"/delete", owner.Token, map[string]any{"confirmName": "doomed"})
 	e.Must(204, "POST", api+"/companies/"+f.company+"/delete", owner.Token, map[string]any{"confirmName": "Doomed"})
 	for _, c := range []string{"memberships", "agents", "vehicles", "sessions", "telemetry_samples", "trips", "trip_breadcrumbs", "routes", "route_stops",
-		"live_vehicle_states", "audit_events", "invitations", "pairing_codes", "map_datasets", "route_graphs"} {
+		"live_vehicle_states", "audit_events", "invitations", "pairing_codes", "map_datasets", "route_graphs", "driven_roads"} {
 		if n, _ := e.App.CountRecords(c, dbx.HashExp{"company": f.company}); n != 0 {
 			t.Errorf("%d %s left", n, c)
 		}
@@ -601,5 +602,74 @@ func TestRouteSaveIsAtomicAndDetectsConflicts(t *testing.T) {
 	}
 	if n, _ := e.App.CountRecords("route_stops"); n != 2 {
 		t.Fatalf("a failed save changed the stops: %d", n)
+	}
+}
+
+func TestDrivenRoadsDrawTheMap(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner, friend := e.User("owner"), e.User("friend")
+	company := e.Company(owner, "Org", false)
+	e.Join(company, owner, friend, "viewer")
+	agent := e.Pair(company, friend)
+	now := time.Now().UTC()
+	send := func(sid string, ordinal, from int64, n int, ago time.Duration) {
+		e.Must(200, "POST", api+"/agents/telemetry", agent.Token, testutil.Batch(sid, ordinal, from, n, now.Add(-ago), protocol.SourceNativeUDP))
+		e.Jobs.Rollup(now)
+	}
+	roads := func(after string) (float64, int) {
+		r := e.Must(200, "GET", api+"/map/driven?company="+company+"&after="+after, owner.Token, nil)
+		return r.JSON["cursor"].(float64), len(r.JSON["lines"].([]any)) / 4
+	}
+	send("session-0001", 1, 1, 60, 10*time.Second) // 59 s at 20 m/s
+	cursor, n := roads("")
+	if n < 110 || n > 125 {
+		t.Fatalf("%d pieces for 1180 m", n)
+	}
+	send("session-0001", 1, 61, 10, 0) // the drive goes on
+	next, added := roads(strconv.Itoa(int(cursor)))
+	if added < 18 || added > 22 {
+		t.Fatalf("%d new pieces for 200 m", added)
+	}
+	send("session-0002", 2, 1, 70, 0) // the same road again
+	if _, again := roads(strconv.Itoa(int(next))); again != 0 {
+		t.Fatalf("the same road added %d pieces", again)
+	}
+	e.Must(204, "POST", api+"/members/share", friend.Token, map[string]any{"company": company, "shareLocation": false})
+	send("session-0003", 3, 500, 60, 0)
+	if _, hidden := roads(strconv.Itoa(int(next))); hidden != 0 {
+		t.Fatal("a hidden drive appeared on the map")
+	}
+	e.Must(400, "GET", api+"/map/driven?company="+company+"&after=x", owner.Token, nil)
+	e.Must(204, "POST", api+"/map/driven/clear", owner.Token, map[string]any{"company": company})
+	if _, left := roads(""); left != 0 {
+		t.Fatal("the map was not cleared")
+	}
+}
+
+// An installation of version 0.1.0 keeps its trips, and its recent drives are drawn.
+func TestUpgradeDrawsExistingDrives(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner := e.User("owner")
+	f := populate(e, owner, "Org")
+	e.Must(204, "PATCH", api+"/trips/"+f.ids["trips"], owner.Token, map[string]any{"earnings": 700})
+	migrations := core.NewMigrationsRunner(e.App, core.AppMigrations)
+	if _, err := migrations.Down(1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.App.FindCollectionByNameOrId("driven_roads"); err == nil {
+		t.Fatal("the collection still exists")
+	}
+	if _, err := migrations.Up(); err != nil {
+		t.Fatal(err)
+	}
+	e.Jobs.Rollup(time.Now().UTC())
+	if n, _ := e.App.CountRecords("driven_roads"); n < 100 {
+		t.Fatalf("%d pieces", n)
+	}
+	r := e.Must(200, "GET", records("trips"), owner.Token, nil)
+	if total(t, r) != 1 || !strings.Contains(r.Raw, `"earnings":700`) || !strings.Contains(r.Raw, f.ids["trips"]) {
+		t.Fatalf("the trip changed: %s", r.Raw)
 	}
 }

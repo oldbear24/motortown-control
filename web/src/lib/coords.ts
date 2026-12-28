@@ -20,6 +20,31 @@ export function applyAffine(t: Affine, px: number, py: number): { x: number; y: 
   return { x: t.a * px + t.b * py + t.c, y: t.d * px + t.e * py + t.f };
 }
 
+/** Smallest box around the points, as two corners. Empty without points. */
+export function corners(points: Iterable<{ x: number; y: number }>): { x: number; y: number }[] {
+  let [x1, y1, x2, y2] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const p of points) {
+    x1 = Math.min(x1, p.x);
+    y1 = Math.min(y1, p.y);
+    x2 = Math.max(x2, p.x);
+    y2 = Math.max(y2, p.y);
+  }
+  return x1 <= x2 ? [{ x: x1, y: y1 }, { x: x2, y: y2 }] : [];
+}
+
+/**
+ * What the map shows first. The game world is large and its origin is an arbitrary place,
+ * so the view must come from real content: everything if it fits into a few kilometres,
+ * otherwise the vehicles, and the known area only when there is no vehicle.
+ */
+export function firstView(vehicles: { x: number; y: number }[], known: { x: number; y: number }[], nearMetres = 6000): { x: number; y: number }[] {
+  const all = corners([...vehicles, ...known]);
+  const [a, b] = all;
+  if (!a || !b) return [];
+  if (Math.max(b.x - a.x, b.y - a.y) <= nearMetres) return all;
+  return vehicles.length ? corners(vehicles) : corners(known);
+}
+
 export interface Pixel {
   x: number;
   y: number;

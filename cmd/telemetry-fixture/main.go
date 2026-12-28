@@ -5,11 +5,13 @@ package main
 
 import (
 	"bufio"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
+	"math"
 	"net"
 	"net/netip"
 	"os"
@@ -24,6 +26,7 @@ func main() {
 	rate := flag.Int("rate", 60, "packets per second")
 	vehicle := flag.Int("vehicle", 0, "simulated vehicle, 0 to 2")
 	speedup := flag.Float64("speedup", 1, "simulated seconds per real second")
+	offset := flag.Float64("offset", 0, "move the simulated world by this many metres in X and Y")
 	replay := flag.String("replay", "", "send a file made by \"agent capture\" instead")
 	flag.Parse()
 	addr, err := netip.ParseAddrPort(*target)
@@ -72,7 +75,12 @@ func main() {
 	for time.Since(start) < *duration {
 		// Send in proportion to the elapsed time: Windows timers are too coarse for more.
 		for want := int(time.Since(start).Seconds() * float64(*rate)); sent < want; sent++ {
-			_, _ = conn.Write(sim.Step(*speedup / float64(*rate))) // nobody listening is fine
+			data := sim.Step(*speedup / float64(*rate))
+			for _, at := range []int{32, 36} { // X and Y of the position, in centimetres
+				v := math.Float32frombits(binary.LittleEndian.Uint32(data[at:])) + float32(*offset*100)
+				binary.LittleEndian.PutUint32(data[at:], math.Float32bits(v))
+			}
+			_, _ = conn.Write(data) // nobody listening is fine
 		}
 		time.Sleep(time.Millisecond)
 	}

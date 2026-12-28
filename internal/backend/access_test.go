@@ -131,6 +131,8 @@ func TestNoCrossTenantAccess(t *testing.T) {
 		{"POST", "/routes/save", map[string]any{"id": mine.ids["routes"], "company": other.company, "name": "x", "type": "bus", "status": "draft"}},
 		{"POST", "/routes/preview", map[string]any{"company": other.company, "graph": mine.ids["route_graphs"]}},
 		{"GET", "/integrations/discord?company=" + mine.company, nil},
+		{"GET", "/map/driven?company=" + mine.company, nil},
+		{"POST", "/map/driven/clear", map[string]any{"company": mine.company}},
 	} {
 		r := e.Call(c.method, api+c.path, mallory.Token, c.body)
 		if r.Status != 404 {
@@ -157,7 +159,7 @@ func TestSecretsAreNeverReadable(t *testing.T) {
 	e := testutil.New(t, nil)
 	owner := e.User("owner")
 	f := populate(e, owner, "Org")
-	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs"} {
+	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs", "driven_roads"} {
 		if r := e.Call("GET", records(c), owner.Token, nil); r.Status != 403 {
 			t.Errorf("%s is readable by an owner: %d", c, r.Status)
 		}
@@ -204,6 +206,7 @@ func TestRoles(t *testing.T) {
 		{"pair own agent", "POST", api + "/pairing/codes", map[string]any{"company": f.company}, map[string]int{"owner": 201, "admin": 201, "dispatcher": 201, "viewer": 201}},
 		{"edit foreign trip", "PATCH", api + "/trips/" + f.ids["trips"], map[string]any{"earnings": 5}, map[string]int{"owner": 204, "admin": 204, "dispatcher": 204, "viewer": 403}},
 		{"revoke foreign agent", "POST", api + "/agents/revoke", map[string]any{"agentId": f.agent.ID}, map[string]int{"dispatcher": 403, "viewer": 403}},
+		{"clear driven roads", "POST", api + "/map/driven/clear", map[string]any{"company": f.company}, map[string]int{"dispatcher": 403, "viewer": 403}},
 		{"read vehicles", "GET", records("vehicles") + "/" + f.ids["vehicles"], nil, map[string]int{"owner": 200, "admin": 200, "dispatcher": 200, "viewer": 200}},
 		{"write live state", "PATCH", records("live_vehicle_states") + "/" + f.ids["live_vehicle_states"], map[string]any{"status": "paused"}, map[string]int{"owner": 403, "viewer": 403}},
 		{"write trip directly", "PATCH", records("trips") + "/" + f.ids["trips"], map[string]any{"distanceM": 1}, map[string]int{"owner": 403, "viewer": 403}},

@@ -53,9 +53,9 @@ export default function MapPage() {
       <h1 className="sr-only">Map</h1>
       <div className="relative min-h-[45dvh] flex-1">
         <WorldMapView onReady={setMap} label="Map of the game world with the vehicles of your organization" />
-        {!layers.hasBackground && (
-          <p className="absolute top-3 left-3 z-[500] max-w-72 rounded-md bg-surface px-3 py-2 text-sm shadow">
-            Coordinate grid in metres. The direction of north is not verified. <Link to="/agents#maps" className="text-sign underline">Add your own map</Link>
+        {layers.ready && !layers.hasImages && !layers.hasRoads && (
+          <p className="absolute top-3 left-3 z-[500] max-w-80 rounded-md bg-surface px-3 py-2 text-sm shadow">
+            This map draws itself: roads appear as your members drive them. You can also <Link to="/agents#maps" className="text-sign underline">add map images</Link>.
           </p>
         )}
       </div>
@@ -95,6 +95,10 @@ export default function MapPage() {
         </ul>
         <div className="grid gap-3 border-t border-line p-4">
           {follow && <Button onClick={() => setFollow("")}>Stop following</Button>}
+          <div className="grid grid-cols-2 gap-2">
+            <Button disabled={!layers.vehicles.length} onClick={() => { setFollow(""); map?.fit(layers.vehicles); }}>Vehicles</Button>
+            <Button disabled={!layers.known.length} onClick={() => { setFollow(""); map?.fit([...layers.known, ...layers.vehicles]); }}>Whole map</Button>
+          </div>
           <Check label="Places" checked={show.places} onChange={(places) => setShow({ ...show, places })} />
           <Check label="Roads" checked={show.roads} onChange={(roads) => setShow({ ...show, roads })} />
           <Check label="Last known positions" checked={show.old} onChange={(old) => setShow({ ...show, old })} />

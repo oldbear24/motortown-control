@@ -34,6 +34,7 @@ func Register(se *core.ServeEvent) {
 	g.GET("/analytics/summary", kit.Handle(summary))
 	g.GET("/live/history", kit.Handle(history))
 	g.POST("/sessions/{id}/vehicle", kit.Handle(linkVehicle))
+	registerRoads(se)
 }
 
 // RegisterHooks remembers deleted trips, so that the processor does not recreate them

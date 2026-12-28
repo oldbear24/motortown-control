@@ -14,6 +14,14 @@ export interface VehicleMarker {
   own: boolean;
 }
 
+export interface MapImage {
+  url: string;
+  width: number;
+  height: number;
+  transform: Affine;
+  attribution: string;
+}
+
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
 /** Background grid in game metres, so distances can be read without any map image. */
@@ -51,6 +59,51 @@ export function gridStep(pixelsPerMetre: number): number {
   const wanted = 90 / pixelsPerMetre;
   const power = 10 ** Math.floor(Math.log10(wanted));
   return [1, 2, 5, 10].map((f) => f * power).find((s) => s >= wanted) ?? 10 * power;
+}
+
+/** Roads that members have driven, drawn on canvas tiles because there can be many thousands. */
+class DrivenRoads extends L.GridLayer {
+  private static readonly size = 250; // metres per bucket
+  private buckets = new Map<string, number[]>();
+  private lines: readonly number[] = [];
+
+  setLines(lines: readonly number[]): void {
+    const { size } = DrivenRoads;
+    this.buckets = new Map();
+    this.lines = lines;
+    for (let i = 0; i + 3 < lines.length; i += 4) {
+      const key = `${Math.floor((lines[i] as number) / size)},${Math.floor((lines[i + 1] as number) / size)}`;
+      const bucket = this.buckets.get(key);
+      if (bucket) bucket.push(i);
+      else this.buckets.set(key, [i]);
+    }
+    this.redraw();
+  }
+  override createTile(coords: L.Coords): HTMLElement {
+    const tile = document.createElement("canvas");
+    const px = this.getTileSize().x;
+    tile.width = tile.height = px;
+    const ctx = tile.getContext("2d");
+    if (!ctx || !this.lines.length) return tile;
+    const { size } = DrivenRoads;
+    const scale = 2 ** coords.z;
+    const left = (coords.x * px) / scale;
+    const top = (coords.y * px) / scale;
+    const span = px / scale;
+    ctx.strokeStyle = css("--road");
+    ctx.lineWidth = Math.max(2.5, 9 * scale);
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    // One extra bucket on each side, for pieces that cross the edge of the tile.
+    for (let bx = Math.floor(left / size) - 1; bx <= Math.floor((left + span) / size) + 1; bx++)
+      for (let by = Math.floor(top / size) - 1; by <= Math.floor((top + span) / size) + 1; by++)
+        for (const i of this.buckets.get(`${bx},${by}`) ?? []) {
+          ctx.moveTo(((this.lines[i] as number) - left) * scale, ((this.lines[i + 1] as number) - top) * scale);
+          ctx.lineTo(((this.lines[i + 2] as number) - left) * scale, ((this.lines[i + 3] as number) - top) * scale);
+        }
+    ctx.stroke();
+    return tile;
+  }
 }
 
 /** An image placed with an arbitrary affine transform. Leaflet only supports aligned ones. */
@@ -105,6 +158,7 @@ export class WorldMap {
   private markers = new Map<string, L.Marker>();
   private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
   private grid = new (Grid as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({ minZoom: -8, maxZoom: 3, noWrap: true });
+  private readonly driven: DrivenRoads;
   private resize: ResizeObserver;
   onClick: ((p: XY) => void) | null = null;
   /** When set, clicking a place reports it instead of showing its name. */
@@ -117,10 +171,12 @@ export class WorldMap {
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(this.map);
     // Fixed layers: a track must stay visible above the road it follows, no matter which
     // of them finishes loading first.
-    ["roads", "trail", "route"].forEach((name, i) => {
+    ["driven", "roads", "trail", "route"].forEach((name, i) => {
       this.map.createPane(name).style.zIndex = String(410 + i * 10);
     });
     this.grid.addTo(this.map);
+    this.driven = new DrivenRoads({ pane: "driven", minZoom: -8, maxZoom: 3, noWrap: true });
+    this.driven.addTo(this.map);
     for (const g of Object.values(this.groups)) g.addTo(this.map);
     this.map.on("click", (e) => this.onClick?.(fromLatLng(e.latlng)));
     this.resize = new ResizeObserver(() => this.map.invalidateSize({ animate: false }));
@@ -128,7 +184,10 @@ export class WorldMap {
     window.addEventListener("themechange", this.redraw);
   }
 
-  private redraw = () => void this.grid.redraw();
+  private redraw = () => {
+    this.grid.redraw();
+    this.driven.redraw();
+  };
 
   destroy(): void {
     window.removeEventListener("themechange", this.redraw);
@@ -151,10 +210,14 @@ export class WorldMap {
     this.map.panTo(toLatLng(p.x, p.y), { animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches });
   }
 
-  setImage(image: { url: string; width: number; height: number; transform: Affine; attribution: string } | null): void {
+  setImages(images: MapImage[]): void {
     this.groups.image.clearLayers();
-    if (!image) return;
-    this.groups.image.addLayer(new WorldImage(image.url, image.width, image.height, image.transform, image.attribution));
+    for (const i of images) this.groups.image.addLayer(new WorldImage(i.url, i.width, i.height, i.transform, i.attribution));
+  }
+
+  setDriven(lines: readonly number[]): void {
+    this.driven.setLines(lines);
+    this.map.getPane("driven")?.setAttribute("data-pieces", String(lines.length / 4));
   }
 
   setRoads(lines: [number, number, number, number][]): void {

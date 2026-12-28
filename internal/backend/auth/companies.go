@@ -199,7 +199,7 @@ func (s *Service) createCompany(e *core.RequestEvent) error {
 
 // bulkTables are emptied with plain SQL before a company is deleted. Cascading through
 // hundreds of thousands of sample records one by one would block the single writer.
-var bulkTables = []string{"telemetry_samples", "trip_breadcrumbs"}
+var bulkTables = []string{"telemetry_samples", "trip_breadcrumbs", "driven_roads"}
 
 func (s *Service) deleteCompany(e *core.RequestEvent) error {
 	id := e.Request.PathValue("id")

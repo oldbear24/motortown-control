@@ -14,10 +14,15 @@ import (
 
 // Processor turns new samples into trips. Its queue is the "dirty" flag in the database,
 // so work survives a restart and running it again changes nothing.
-type Processor struct{ app core.App }
+type Processor struct {
+	app core.App
+	// roads remembers up to which sample a session was added to the map. It only saves
+	// work: after a restart, the pieces are offered again and ignored by the database.
+	roads map[string]int64
+}
 
 // NewProcessor creates a processor.
-func NewProcessor(app core.App) *Processor { return &Processor{app: app} }
+func NewProcessor(app core.App) *Processor { return &Processor{app: app, roads: map[string]int64{}} }
 
 // ProcessDirty handles all sessions with new data and returns their number.
 func (p *Processor) ProcessDirty() (int, error) {
@@ -94,7 +99,20 @@ func (p *Processor) process(session *core.Record) error {
 	}
 	// A deleted trip is recalculated here under its old number and then skipped, so later
 	// trips keep their numbers.
-	return p.app.RunInTransaction(func(tx core.App) error {
+	var pieces []roadPiece
+	drawn := p.roads[session.Id]
+	for _, t := range trips {
+		path := pts[t.First : t.Last+1]
+		for len(path) > 1 && path[1].Seq <= drawn && !rebuild {
+			path = path[1:]
+		}
+		pieces = append(pieces, roadPieces(path)...)
+	}
+
+	err = p.app.RunInTransaction(func(tx core.App) error {
+		if err := saveRoads(tx, session.GetString("company"), pieces); err != nil {
+			return err
+		}
 		for i, t := range trips {
 			index := base + i
 			if slices.Contains(excluded, index) {
@@ -118,6 +136,15 @@ func (p *Processor) process(session *core.Record) error {
 			dbx.HashExp{"id": session.Id, "sampleCount": session.GetInt("sampleCount"), "endedAt": session.GetString("endedAt")}).Execute()
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	if !open {
+		delete(p.roads, session.Id)
+	} else if n := len(trips); n > 0 {
+		p.roads[session.Id] = pts[trips[n-1].Last].Seq
+	}
+	return nil
 }
 
 func saveTrip(tx core.App, session, r *core.Record, index int, t Trip, pts []Point, rebuild bool) error {

@@ -2,7 +2,7 @@ import { ClientResponseError } from "pocketbase";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { keepSignedIn, pb } from "./api";
 import { applyEvent } from "./data";
-import { applyAffine, fromLatLng, imageMatrix, toLatLng } from "./coords";
+import { applyAffine, corners, firstView, fromLatLng, imageMatrix, toLatLng } from "./coords";
 import { UNAVAILABLE, age, distance, duration, gear, num, withUnit } from "./format";
 import { agentOnline, defaultThresholds, describe as text, freshness } from "./freshness";
 
@@ -58,6 +58,15 @@ describe("coordinates", () => {
     // Seen from above, +Y is to the right of +X: on screen X points right and Y down.
     expect(toLatLng(10, 0)[1]).toBeGreaterThan(toLatLng(0, 0)[1]);
     expect(toLatLng(0, 10)[0]).toBeLessThan(toLatLng(0, 0)[0]);
+  });
+  it("opens where something is, not at the origin of the world", () => {
+    const truck = { x: -52_000, y: 31_000 };
+    expect(firstView([truck], [])).toEqual([truck, truck]);
+    const town = [{ x: -51_000, y: 30_000 }, { x: -50_000, y: 31_500 }];
+    expect(firstView([truck], town)).toEqual(corners([truck, ...town])); // close together: show both
+    expect(firstView([{ x: 90_000, y: 0 }], town)).toEqual([{ x: 90_000, y: 0 }, { x: 90_000, y: 0 }]); // far apart: the vehicle
+    expect(firstView([], town)).toEqual(corners(town));
+    expect(firstView([], [])).toEqual([]);
   });
   it("applies transforms", () => {
     expect(applyAffine({ a: 2, b: 0, c: 5, d: 0, e: 3, f: -1 }, 10, 10)).toEqual({ x: 25, y: 29 });

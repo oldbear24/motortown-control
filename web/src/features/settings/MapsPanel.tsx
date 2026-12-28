@@ -22,6 +22,16 @@ export function MapsPanel() {
     setCalibrating(null);
     void client.invalidateQueries({ queryKey: ["collection"] });
   };
+  const clearDriven = async () => {
+    if (!(await confirm({ title: "Clear the driven roads?", body: "The roads that your members have drawn by driving disappear from the map for everybody. Trips are kept.", action: "Clear roads" }))) return;
+    try {
+      await call("POST", "/map/driven/clear", { company: company.id });
+      client.removeQueries({ queryKey: ["driven", company.id] });
+      say("Driven roads cleared");
+    } catch (e) {
+      fail(e);
+    }
+  };
   const remove = async (collection: string, id: string, name: string) => {
     if (!(await confirm({ title: `Delete ${name}?`, body: "Routes stay, but may lose their road distances.", action: "Delete" }))) return;
     try {
@@ -35,7 +45,12 @@ export function MapsPanel() {
   return (
     <div id="maps">
       <Panel title="Maps and roads" actions={can.manage && <div className="flex gap-2"><Button onClick={() => setAdding("map")}>Add map image</Button><Button onClick={() => setAdding("roads")}>Add roads</Button></div>}>
-        <p className="text-soft">Use only maps and road data that you made or are allowed to use. Without them, the map shows a grid in metres.</p>
+        <p className="text-soft">Roads appear on the map by themselves as your members drive them. You can add map images as well, also several that show different parts: calibrated images are shown together. Use only images and road data that you made or are allowed to use.</p>
+        {can.manage && (
+          <Button tone="remove" className="mt-1 px-0" onClick={() => void clearDriven()}>
+            Clear the driven roads
+          </Button>
+        )}
         {(!!maps.data?.length || !!graphs.data?.length) && (
           <div className="mt-3">
             <Table caption="Maps and roads" head={["Name", "Kind", "Source and license", "Accuracy", ""]}>
@@ -107,7 +122,7 @@ function Upload({ kind, onDone }: { kind: "map" | "roads"; onDone: (map?: MapDat
   };
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <Input label="File" type="file" required accept={kind === "map" ? "image/png,image/jpeg,image/webp" : "application/json,.json"} hint={kind === "map" ? "PNG, JPEG or WebP, up to 40 MB. Do not use images extracted from the game." : "JSON with nodes and edges, described in the map import guide."} onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="py-1.5" />
+      <Input label="File" type="file" required accept={kind === "map" ? "image/png,image/jpeg,image/webp" : "application/json,.json"} hint={kind === "map" ? "PNG, JPEG or WebP, up to 40 MB. Do not use files extracted from the game." : "JSON with nodes and edges, described in the map import guide."} onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="py-1.5" />
       <Input label="Name" required maxLength={80} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
       <Input label="Source" required maxLength={300} hint="Who made it, or where it comes from." value={f.source} onChange={(e) => setF({ ...f, source: e.target.value })} />
       <Input label="License" required maxLength={200} hint="For example: own work, or CC BY 4.0." value={f.license} onChange={(e) => setF({ ...f, license: e.target.value })} />
