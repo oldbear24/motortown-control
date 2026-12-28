@@ -117,6 +117,12 @@ func serveFrontend(se *core.ServeEvent, dir string) {
 		if strings.HasPrefix(e.Request.URL.Path, "/api/") {
 			return e.NotFoundError("", nil)
 		}
+		if name, ok := strings.CutPrefix(e.Request.URL.Path, "/download/"); ok { // never answer with the web page
+			if info, err := fs.Stat(files, "download/"+name); err != nil || info.IsDir() {
+				return e.NotFoundError("", nil)
+			}
+			e.Response.Header().Set("Content-Disposition", "attachment")
+		}
 		if strings.HasPrefix(e.Request.URL.Path, "/assets/") { // file names contain a content hash
 			e.Response.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {

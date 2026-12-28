@@ -10,6 +10,7 @@ import (
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
+	"github.com/oldbear24/motortown-control/internal/backend/auth"
 	"github.com/oldbear24/motortown-control/internal/backend/integrations"
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/testutil"
@@ -65,6 +66,28 @@ func TestOpenRegistrationWhenEnabled(t *testing.T) {
 	e.Must(201, "POST", api+"/register", "", map[string]any{"email": "a@example.test", "name": "A", "password": "a long password"})
 	e.Must(400, "POST", api+"/register", "", map[string]any{"email": "a@example.test", "name": "A", "password": "a long password"})
 	e.Must(400, "POST", api+"/register", "", map[string]any{"email": "b@example.test", "name": "B", "password": "short"})
+}
+
+func TestPasswordReset(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner := e.User("owner")
+	e.Company(owner, "Org", false)
+	login := func(password string) int {
+		return e.Call("POST", "/api/collections/users/auth-with-password", "", map[string]any{"identity": "owner@example.test", "password": password}).Status
+	}
+	if auth.SetPassword(e.App, "owner@example.test", "short") == nil || auth.SetPassword(e.App, "nobody@example.test", "a brand new password") == nil {
+		t.Fatal("an invalid reset was accepted")
+	}
+	if err := auth.SetPassword(e.App, " Owner@Example.test ", "a brand new password"); err != nil {
+		t.Fatal(err)
+	}
+	if login("correct horse owner") == 200 || login("a brand new password") != 200 {
+		t.Fatal("the password was not replaced")
+	}
+	if n := total(t, e.Call("GET", records("companies"), owner.Token, nil)); n != 0 {
+		t.Fatal("an old session is still valid")
+	}
 }
 
 func TestPairingAbuse(t *testing.T) {

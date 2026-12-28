@@ -328,7 +328,8 @@ func applyRules(app core.App) error {
 			readRules(c, `@request.auth.id != "" && (id = @request.auth.id || `+
 				`memberships_via_user.company.memberships_via_company.user ?= @request.auth.id)`)
 			c.ListRule = str(`id = @request.auth.id`)
-			c.CreateRule = nil // registration uses custom routes
+			c.Fields.RemoveByName("avatar") // unused; no need to accept image uploads from everybody
+			c.CreateRule = nil              // registration uses custom routes
 			c.UpdateRule = str(`id = @request.auth.id && @request.body.verified:changed = false`)
 			c.DeleteRule = nil
 			c.PasswordAuth.Enabled = true

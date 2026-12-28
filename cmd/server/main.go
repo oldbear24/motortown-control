@@ -48,7 +48,7 @@ func main() {
 		runner.Stop() // before the database is closed
 		return e.Next()
 	})
-	app.RootCmd.AddCommand(cmd.NewSuperuserCommand(app), createUserCommand(app), &cobra.Command{
+	app.RootCmd.AddCommand(cmd.NewSuperuserCommand(app), createUserCommand(app), resetPasswordCommand(app), &cobra.Command{
 		Use: "serve", Short: "Start the web server", Args: cobra.NoArgs, SilenceUsage: true,
 		RunE: func(*cobra.Command, []string) error {
 			app.OnServe().BindFunc(func(e *core.ServeEvent) error {
@@ -103,12 +103,11 @@ func readPassword(in io.Reader) (string, error) {
 	return strings.TrimRight(line, "\r\n"), nil
 }
 
-// createUserCommand creates the first ordinary account. The password is read from
-// standard input, so that it does not end up in the shell history or process list.
-func createUserCommand(app core.App) *cobra.Command {
+// The account commands read the password from standard input, so that it does not end up
+// in the shell history or process list.
+func accountCommand(app core.App, use, short string, args int, run func(args []string, password string) error) *cobra.Command {
 	return &cobra.Command{
-		Use: "create-user EMAIL NAME", Short: "Create an ordinary account; reads the password from standard input",
-		Args: cobra.ExactArgs(2), SilenceUsage: true,
+		Use: use, Short: short, Args: cobra.ExactArgs(args), SilenceUsage: true,
 		RunE: func(c *cobra.Command, args []string) error {
 			if err := app.RunAllMigrations(); err != nil {
 				return err
@@ -117,12 +116,28 @@ func createUserCommand(app core.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
-			u, err := auth.CreateUser(app, auth.Account{Email: args[0], Name: args[1], Password: password})
-			if err != nil {
-				return err
-			}
-			fmt.Printf("Created user %s\n", u.Id)
-			return nil
+			return run(args, password)
 		},
 	}
+}
+
+func createUserCommand(app core.App) *cobra.Command {
+	return accountCommand(app, "create-user EMAIL NAME", "Create an ordinary account", 2, func(args []string, password string) error {
+		u, err := auth.CreateUser(app, auth.Account{Email: args[0], Name: args[1], Password: password})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Created user %s\n", u.Id)
+		return nil
+	})
+}
+
+func resetPasswordCommand(app core.App) *cobra.Command {
+	return accountCommand(app, "reset-password EMAIL", "Set a new password for an account", 1, func(args []string, password string) error {
+		if err := auth.SetPassword(app, args[0], password); err != nil {
+			return err
+		}
+		fmt.Println("The password was changed. Sessions on all devices were ended.")
+		return nil
+	})
 }

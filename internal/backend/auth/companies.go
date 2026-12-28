@@ -3,6 +3,8 @@ package auth
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -46,8 +48,10 @@ func Register(se *core.ServeEvent, cfg kit.Config, version string) {
 }
 
 func (s *Service) config(e *core.RequestEvent) error {
+	_, err := os.Stat(filepath.Join(s.cfg.PublicDir, "download", "agent.exe"))
 	return e.JSON(http.StatusOK, map[string]any{
 		"version": s.version, "schemaVersion": protocol.SchemaVersion, "allowRegistration": s.cfg.AllowRegistration,
+		"agentDownload": err == nil, // the container image includes the matching agent
 	})
 }
 
@@ -80,6 +84,20 @@ func CreateUser(app core.App, a Account) (*core.Record, error) {
 			"The account could not be created. Check the e-mail address, or sign in if you already have an account.")
 	}
 	return u, nil
+}
+
+// SetPassword replaces a forgotten password and signs the user out everywhere.
+func SetPassword(app core.App, email, password string) error {
+	if len(password) < 10 || len(password) > 71 {
+		return kit.BadRequest("Use a password of 10 to 71 characters.")
+	}
+	u, err := app.FindAuthRecordByEmail("users", strings.ToLower(strings.TrimSpace(email)))
+	if err != nil {
+		return kit.Fail(http.StatusNotFound, "not_found", "There is no account with this e-mail address.")
+	}
+	u.SetPassword(password)
+	u.RefreshTokenKey()
+	return app.Save(u)
 }
 
 func (s *Service) register(e *core.RequestEvent) error {
