@@ -1,0 +1,44 @@
+# Motor Town Fleet Manager.
+#
+#   docker compose up -d
+#
+# This file works on its own: without a published image, Docker builds the application
+# from the public repository. Settings come from an optional .env file next to it, see
+# https://github.com/oldbear24/motortown-control/blob/main/.env.example
+name: motortown-fleet
+
+services:
+  fleet:
+    image: ghcr.io/oldbear24/motortown-control:${FLEET_VERSION:-latest}
+    build:
+      context: ${FLEET_SOURCE:-https://github.com/oldbear24/motortown-control.git#main}
+      dockerfile: deploy/Dockerfile
+    restart: unless-stopped
+    # Only this computer can reach the port. A reverse proxy adds HTTPS, which agents on
+    # other computers require. See compose.https.yaml for a ready-made one.
+    ports:
+      - "${FLEET_BIND:-127.0.0.1}:${FLEET_PORT:-8090}:8090"
+    environment:
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-http://localhost:8090}
+      APP_ALLOW_REGISTRATION: ${APP_ALLOW_REGISTRATION:-false}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:-}
+      APP_TRUSTED_PROXY_HEADER: ${APP_TRUSTED_PROXY_HEADER:-}
+      APP_SUPERUSER_IPS: ${APP_SUPERUSER_IPS:-}
+      APP_SAMPLE_RETENTION: ${APP_SAMPLE_RETENTION:-24h}
+      APP_TRACK_RETENTION: ${APP_TRACK_RETENTION:-720h}
+      APP_BACKUP_CRON: ${APP_BACKUP_CRON:-0 3 * * *}
+      APP_BACKUP_KEEP: ${APP_BACKUP_KEEP:-7}
+    volumes:
+      - data:/app/pb_data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+volumes:
+  data:

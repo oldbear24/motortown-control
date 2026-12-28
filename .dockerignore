@@ -1,0 +1,12 @@
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!data/demo
+!web
+web/node_modules
+web/dist
+web/test-results
+web/playwright-report
+**/*_test.go
