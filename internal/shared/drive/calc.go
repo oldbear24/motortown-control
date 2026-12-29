@@ -206,11 +206,30 @@ func Compute(pts []Point, sessionOpen bool) []Trip {
 		t := Measure(pts[sp.first : sp.last+1])
 		t.First, t.Last = sp.first, sp.last
 		t.Active = sessionOpen && n == cur
+		end := len(pts)
+		if n+1 < len(spans) {
+			end = spans[n+1].first + 1
+		}
+		t.settle(pts[sp.last:end])
 		if t.DistanceM != nil && *t.DistanceM >= minDistanceM {
 			out = append(out, t)
 		}
 	}
 	return out
+}
+
+// settle adds what changed the balance after the last movement: a delivery is paid while
+// the vehicle stands.
+func (t *Trip) settle(rest []Point) {
+	for i := 1; i < len(rest) && rest[i].At.Sub(rest[i-1].At) <= maxGap; i++ {
+		a, b := rest[i-1].Money, rest[i].Money
+		if a == nil || b == nil || *a == *b || t.BalanceChange == nil || t.Stats == nil || t.Stats.Earned == nil {
+			continue
+		}
+		*t.BalanceChange += *b - *a
+		*t.Stats.Earned += max(0, *b-*a)
+		*t.Stats.Spent += max(0, *a-*b)
+	}
 }
 
 // Measure calculates one trip from its points.

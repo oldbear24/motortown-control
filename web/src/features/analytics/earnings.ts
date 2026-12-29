@@ -1,12 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { call, query } from "../../lib/api";
-import type { Position } from "../../types";
 
 /** What one transport brought, from the balance of the drivers. */
 export interface Earning {
-  fromId: string;
   fromName: string;
-  toId: string;
   toName: string;
   cargo: string;
   cargoName: string;
@@ -17,7 +14,6 @@ export interface Earning {
   paid: number;
   paidKg: number;
   seconds: number;
-  to: Position | null;
 }
 export function useEarnings(company: string, from: string, to: string, enabled = true) {
   return useQuery({ queryKey: ["earnings", company, from, to], enabled, staleTime: 60_000, queryFn: async () => (await call<{ transports: Earning[] }>("GET", `/earnings${query({ company, from, to })}`)).transports });

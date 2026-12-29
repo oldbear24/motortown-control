@@ -219,7 +219,7 @@ export class WorldMap {
   fit(points: XY[], maxZoom = -1): void {
     if (!points.length) return;
     // More room on the right, where the name plates are.
-    this.map.fitBounds(L.latLngBounds(points.map((p) => toLatLng(p.x, p.y))), { maxZoom, animate: false, paddingTopLeft: [28, 40], paddingBottomRight: [84, 40] });
+    this.map.fitBounds(L.latLngBounds(points.map((p) => toLatLng(p.x, p.y))), { maxZoom, animate: false, paddingTopLeft: [28, 40], paddingBottomRight: [84, 64] });
   }
 
   /** Distance between two places on the screen, in pixels. */

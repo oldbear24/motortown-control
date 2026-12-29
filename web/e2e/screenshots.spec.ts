@@ -79,6 +79,13 @@ test("screenshots of the demo", async ({ browser }) => {
     await page.locator("main").evaluate((m) => m.scrollBy(0, 480));
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}/tyres.png` });
+    await page.setViewportSize({ width: 1180, height: 760 });
+    await page.goto("/cockpit");
+    await page.getByRole("button", { name: "Map", exact: true }).click();
+    await page.getByRole("button", { name: "Nearest fuel" }).click();
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: `${out}/second-screen.png` });
+    await page.setViewportSize({ width: 1360, height: 860 });
     await page.emulateMedia({ colorScheme: "dark" });
     await shot("/map", "map-night");
     await shot("/driving", "driving-night");

@@ -155,7 +155,7 @@ describe("what next", () => {
   const site = (id: string, x: number, out: string[], into: string[] = []) => ({ id, name: id, kind: "factory", x, y: 0, recipes: [{ in: into.map((c) => ({ of: [c], n: 1 })), out: out.map((c) => ({ of: [c], n: 1 })) }] });
   const economy = economyOf({ cargos: [{ id: "ore", name: "Ore" }, { id: "steel", name: "Steel" }], sites: [site("Mine", 1000, ["ore"]), site("Mill", 9000, ["steel"], ["ore"]), site("Shop", 2500, [], ["steel"])], stops: null });
   const open = [{ ...job, status: "open", cargo: "steel", cargoName: "Steel", fromName: "Mill", fromX: 9000, toName: "Shop", toX: 2500 } as Order];
-  const earned = (paid: number): Earning => ({ fromId: "", fromName: "Mine", toId: "", toName: "Mill", cargo: "ore", cargoName: "Ore", deliveries: 3, kg: 30_000, paidTimes: 2, paid, paidKg: 20_000, seconds: 1200, to: null });
+  const earned = (paid: number): Earning => ({ fromName: "Mine", toName: "Mill", cargo: "ore", cargoName: "Ore", deliveries: 3, kg: 30_000, paidTimes: 2, paid, paidKg: 20_000, seconds: 1200 });
   it("offers jobs and cargo that is made close by", () => {
     const list = candidates({ x: 0, y: 0 }, open, economy);
     expect(list.map((c) => [c.cargoName, c.from.name, c.to.name, !!c.order])).toEqual([["Steel", "Mill", "Shop", true], ["Ore", "Mine", "Mill", false]]);

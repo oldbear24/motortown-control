@@ -11,9 +11,9 @@ A companion for **Motor Town: Behind The Wheel** in two parts:
 
 *All pictures show the built-in demo with a fictional town and simulated vehicles.*
 
-| Windows app | History of a trip | Phone |
-|---|---|---|
-| ![Windows app](docs/images/app.png) | ![Tyre temperatures of a trip](docs/images/tyres.png) | ![Map on a phone](docs/images/phone-map.png) |
+| Windows app | Second screen | History of a trip | Phone |
+|---|---|---|---|
+| ![Windows app](docs/images/app.png) | ![Second screen with the next turn and a map](docs/images/second-screen.png) | ![Tyre temperatures of a trip](docs/images/tyres.png) | ![Map on a phone](docs/images/phone-map.png) |
 
 > **Status:** the telemetry has been verified with a recording of a real drive (protocol 1.2). A run on a public multiplayer
 > server is still to be confirmed. See [docs/STATUS.md](docs/STATUS.md).

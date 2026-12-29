@@ -30,7 +30,7 @@ export const nextPart = (d: Draft, withVia: boolean): Part | null => (!d.start ?
 const prompts: Record<Part, string> = { start: "Click the start on the map.", via: "Click a place in between that everybody has to pass.", end: "Click the finish on the map." };
 
 export default function ChallengesPage() {
-  const { company, user, can, memberName } = useApp();
+  const { company, user, can } = useApp();
   const { say, fail, confirm } = useFeedback();
   const list = useCollection<Challenge>("challenges", company.id);
   const [map, setMap] = useWorldMap();
@@ -119,7 +119,7 @@ export default function ChallengesPage() {
         </div>
       </div>
       {!draft && current && <Times key={current.id} challenge={current} remove={(current.createdBy === user.id || can.plan) && <Button tone="remove" onClick={() => void remove(current)}>Delete challenge</Button>} />}
-      <p className="text-sm text-soft">The clock runs from leaving the start circle to reaching the finish circle, both {radiusM} m wide. A pause, the autopilot or a respawn makes a try invalid. Members who hide their position get no times. {memberName(user.id)}, your drives of the last 24 hours count for a new challenge as well.</p>
+      <p className="text-sm text-soft">The clock runs from leaving the start circle to reaching the finish circle, each with a radius of {radiusM} m. A pause, the autopilot or a respawn makes a try invalid. Members who hide their position get no times. Drives of the last 24 hours count for a new challenge as well.</p>
     </Page>
   );
 }

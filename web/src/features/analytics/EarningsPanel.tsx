@@ -14,7 +14,7 @@ export function EarningsPanel({ from, to }: { from: string; to: string }) {
       <Table caption="What transports earn" head={["Transport", "Cargo", "Deliveries", "Delivered", "Average payment", "Per tonne", "Per hour of delivery"]}>
         {rows.map((r) => (
           <tr key={`${r.fromName}/${r.toName}/${r.cargoName}`}>
-            <td><strong>{r.fromName}</strong> to <strong>{r.toName}</strong></td>
+            <td><strong className="block">{r.fromName}</strong>to <strong>{r.toName}</strong></td>
             <td>{r.cargoName || <span className="text-soft">Without a job</span>}</td>
             <td>{r.deliveries}</td>
             <td>{num(r.kg / 1000, 1)} t</td>
