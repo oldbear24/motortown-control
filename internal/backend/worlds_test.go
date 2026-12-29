@@ -82,8 +82,13 @@ func TestWorldImport(t *testing.T) {
 	owner := e.User("owner")
 	company, other := e.Company(owner, "Org", false), e.Company(owner, "Other", false)
 	path := api + "/worlds/import?company=" + company
+	island := smallWorld("Island")
+	island.Roads = []byte(`{"nodes":[{"id":"a","x":-100,"y":0},{"id":"b","x":-100,"y":300},{"id":"c","x":200,"y":300},{"id":"d","x":200,"y":0}],"edges":[{"from":"a","to":"b","twoWay":true},{"from":"b","to":"c","twoWay":true},{"from":"c","to":"d","twoWay":true}]}`)
 	for _, c := range []string{company, other} {
-		r := e.Must(201, "POST", api+"/worlds/import?company="+c, owner.Token, worldFile(t, smallWorld("Island")))
+		r := e.Must(201, "POST", api+"/worlds/import?company="+c, owner.Token, worldFile(t, island))
+		if r.JSON["roads"] != 6.0 {
+			t.Fatalf("%s", r.Raw)
+		}
 		if r.JSON["images"] != 2.0 || r.JSON["sites"] != 3.0 || r.JSON["cargos"] != 3.0 || r.JSON["stops"] != 1.0 {
 			t.Fatalf("%s", r.Raw)
 		}
@@ -104,6 +109,11 @@ func TestWorldImport(t *testing.T) {
 		t.Fatalf("%s", world.Raw)
 	}
 
+	way := e.Must(200, "POST", api+"/routes/distances", owner.Token, map[string]any{"company": company, "pairs": []any{[]any{-100, 20, 200, 30}}}).JSON["distances"].([]any)[0].(map[string]any)
+	if way["road"] != true || way["m"].(float64) != 850 {
+		t.Fatalf("%v", way)
+	}
+
 	// Importing it again replaces the old version of this organization only.
 	next := smallWorld("Island")
 	next.Version, next.Images = "2", next.Images[:1]
@@ -112,6 +122,9 @@ func TestWorldImport(t *testing.T) {
 		if n, _ := e.App.CountRecords("map_datasets", dbx.HashExp{"company": c}); n != want {
 			t.Fatalf("%d images, want %d", n, want)
 		}
+	}
+	if n, _ := e.App.CountRecords("route_graphs", dbx.HashExp{"company": company}); n != 0 {
+		t.Fatal("the roads of the old version are left")
 	}
 	id := e.Must(200, "GET", records("worlds")+"?filter="+"(company='"+company+"')", owner.Token, nil).JSON["items"].([]any)[0].(map[string]any)["id"].(string)
 	e.Must(204, "DELETE", records("worlds")+"/"+id, owner.Token, nil)
@@ -140,6 +153,7 @@ func TestWorldImport(t *testing.T) {
 		"empty recipe":      raw(func(w *worlds.World) { w.Sites[0].Recipes = []worlds.Recipe{{}} }),
 		"nothing of it":     raw(func(w *worlds.World) { w.Sites[0].Recipes[0].Out[0].N = 0 }),
 		"mirrored image":    raw(func(w *worlds.World) { w.Images[0].MaxX = -500 }),
+		"broken roads":      raw(func(w *worlds.World) { w.Roads = []byte(`{"nodes":[{"id":"a"}],"edges":[]}`) }),
 		"strange place":     raw(func(w *worlds.World) { w.Places[0].Kind = "<b>" }),
 		"far away":          raw(func(w *worlds.World) { w.Stops[0].X = 1e9 }),
 	} {

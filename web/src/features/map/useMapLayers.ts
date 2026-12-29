@@ -73,7 +73,7 @@ export function useMapLayers(map: WorldMap | null, show: { places: boolean; road
   });
   useEffect(() => map?.setImages(images), [map, images]);
   useEffect(() => map?.setDriven(show.roads ? (driven.data?.lines ?? []) : []), [map, driven.data, show.roads]);
-  useEffect(() => map?.setRoads(show.roads ? (roads.data?.lines ?? []) : []), [map, roads.data, show.roads]);
+  useEffect(() => map?.setRoads(show.roads && !(graph?.world && images.length) ? (roads.data?.lines ?? []) : []), [map, roads.data, show.roads, graph?.world, images.length]); // the image of a world shows its roads already
   useEffect(() => map?.setPoints(show.places ? (points.data ?? []) : []), [map, points.data, show.places]);
 
   const known = useMemo(() => {

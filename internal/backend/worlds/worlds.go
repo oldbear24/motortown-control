@@ -43,6 +43,8 @@ type World struct {
 	License     string  `json:"license"`
 	Attribution string  `json:"attribution"`
 	Images      []Image `json:"images"`
+	// Roads is a network in the form of an imported road file (format 2).
+	Roads json.RawMessage `json:"roads,omitempty"`
 	Data
 }
 
@@ -269,6 +271,7 @@ func importWorld(e *core.RequestEvent) error {
 		return err
 	}
 	var record *core.Record
+	roads := 0
 	err = e.App.RunInTransaction(func(tx core.App) error {
 		// A newer file with the same name replaces the older one with its images.
 		if old, err := tx.FindFirstRecordByFilter("worlds", "company = {:c} && name = {:n}", dbx.Params{"c": company, "n": w.Name}); err == nil {
@@ -309,10 +312,23 @@ func importWorld(e *core.RequestEvent) error {
 				return err
 			}
 		}
+		if len(w.Roads) > 0 {
+			graphs, err := tx.FindCachedCollectionByNameOrId("route_graphs")
+			if err != nil {
+				return err
+			}
+			r := core.NewRecord(graphs)
+			r.Load(map[string]any{"company": company, "world": record.Id, "name": fmt.Sprintf("Roads of %.70s", w.Name), "version": w.Version,
+				"source": w.Source, "license": w.License, "graph": string(w.Roads)})
+			if err := tx.Save(r); err != nil {
+				return err
+			}
+			roads = r.GetInt("edgeCount")
+		}
 		return kit.Audit(tx, company, user.Id, "world.import", "worlds", record.Id, w.Name)
 	})
 	if err != nil {
 		return routing.AsClientError(err)
 	}
-	return e.JSON(http.StatusCreated, map[string]any{"id": record.Id, "name": w.Name, "images": len(w.Images), "cargos": len(w.Cargos), "sites": len(w.Sites), "stops": len(w.Stops), "places": len(w.Places)})
+	return e.JSON(http.StatusCreated, map[string]any{"id": record.Id, "name": w.Name, "images": len(w.Images), "cargos": len(w.Cargos), "sites": len(w.Sites), "stops": len(w.Stops), "places": len(w.Places), "roads": roads})
 }

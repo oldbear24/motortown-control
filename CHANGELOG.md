@@ -14,7 +14,7 @@ The application uses semantic versioning. The upload schema has its own version 
   website, and on Discord.
 - **Points of interest** on the map: towns, fuel, chargers, car washes, weigh stations, dealers, parking, houses, race tracks. They need a world file of
   format 2.
-- **Real distances** from the roads that members have driven, for routes, production chains and jobs.
+- **Real distances:** routes, production chains and jobs follow the roads of the world file, or the roads that members have driven.
 - **Second screen** with large gauges for a phone or tablet, and in the app.
 - **Ranking** by distance, deliveries, calm driving, fuel and speed limits, and a weekly summary on Discord.
 - More from the telemetry: driving style, consumption for 100 km and for the cargo, 0 to 100 km/h, braking distance, how long tyres last.

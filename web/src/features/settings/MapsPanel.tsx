@@ -75,7 +75,7 @@ export function MapsPanel() {
                   <td><strong>{w.name}</strong>{w.version && <span className="block text-sm text-soft">Version {w.version}</span>}</td>
                   <td>World</td>
                   <td>{w.source}, {w.license}</td>
-                  <td>{num(maps.data?.filter((m) => m.world === w.id).length ?? 0)} map images, {num(w.siteCount)} sites, {num(w.cargoCount)} kinds of cargo</td>
+                  <td>{num(maps.data?.filter((m) => m.world === w.id).length ?? 0)} map images, {num(w.siteCount)} sites, {num(w.cargoCount)} kinds of cargo{graphs.data?.some((g) => g.world === w.id) ? ", roads" : ""}</td>
                   <td className="text-right">{can.manage && <Button tone="remove" onClick={() => void remove("worlds", w.id, w.name)}>Delete</Button>}</td>
                 </tr>
               ))}
@@ -88,7 +88,7 @@ export function MapsPanel() {
                   <td className="text-right whitespace-nowrap">{can.manage && <><Button tone="quiet" onClick={() => setCalibrating(m)}>Calibrate</Button><Button tone="remove" onClick={() => void remove("map_datasets", m.id, m.name)}>Delete</Button></>}</td>
                 </tr>
               ))}
-              {graphs.data?.map((g) => (
+              {graphs.data?.filter((g) => !g.world).map((g) => (
                 <tr key={g.id}>
                   <td><strong>{g.name}</strong></td>
                   <td>Roads</td>

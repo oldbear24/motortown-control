@@ -343,6 +343,8 @@ export interface RouteGraph extends Base {
   license: string;
   nodeCount: number;
   edgeCount: number;
+  /** Set when the roads came with an imported world. */
+  world: string;
 }
 export interface Session extends Base {
   agent: string;

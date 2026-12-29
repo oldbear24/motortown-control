@@ -55,6 +55,7 @@ The zip file contains the images and `world.json`:
 - `minX` and `minY` are the left and upper edge of an image in metres. Several images of up to 3,000 pixels need less memory on phones than a big one.
 - `of` lists the kinds of cargo of which any will do. A recipe without `in` runs by itself. One without `out` uses the cargo up, or makes the site
   faster if `speed` is above 1.
+- `roads` is an optional network with `nodes` and `edges` as described [below](#roads). Distances of routes, production chains and jobs then follow it.
 - `places` are points of interest (format 2, since version 0.4.0). Known kinds: `town`, `landmark`, `fuel`, `charger`, `car_wash`, `weigh_station`,
   `dealer`, `parking_large`, `parking`, `house`, `race_track`. Others are shown with a general icon.
 - `accepts` is what can be delivered, `feeds` the sites that use it. That describes factories with separate ramps.
@@ -77,5 +78,5 @@ Road distances need a JSON file with nodes and directed connections:
 - `twoWay`: without it, a connection can only be driven from `from` to `to`.
 
 At most 100,000 nodes, 400,000 connections and 20 MB. An imported network cannot be changed; import a new version instead.
-Stops attach to the nearest point of a road within 75 m. If a stop is further away or no connection exists, the planner says so
+Stops attach to the nearest point of a road within 100 m. If a stop is further away or no connection exists, the planner says so
 and shows no distance. [`roads.json`](../data/demo/synthetic-map/roads.json) of the fictional demo town is an example.

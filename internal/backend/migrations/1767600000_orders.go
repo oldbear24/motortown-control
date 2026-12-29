@@ -45,7 +45,13 @@ func init() {
 		if s.err != nil {
 			return s.err
 		}
+		worlds, err := app.FindCollectionByNameOrId("worlds")
+		if err != nil {
+			return err
+		}
+		s.ids["worlds"] = worlds.Id
 		add := map[string][]core.Field{
+			"route_graphs":        {s.rel("world", "worlds", false, true)}, // roads that came with a world
 			"trips":               {js("stats")},
 			"live_vehicle_states": {js("warnings"), js("rangeM")},
 			"routes":              {boolean("driven")},
@@ -66,11 +72,11 @@ func init() {
 		if _, err := app.DB().NewQuery(`UPDATE {{integration_configs}} SET [[weekly]] = TRUE, [[lastWeekly]] = {:w}`).Bind(dbx.Params{"w": fmt.Sprintf("%d-W%02d", year, week)}).Execute(); err != nil {
 			return err
 		}
-		_, err := app.DB().NewQuery(`UPDATE {{sessions}} SET [[dirty]] = TRUE, [[rebuild]] = TRUE WHERE [[samplesPurged]] = FALSE AND [[sampleCount]] > 0
+		_, err = app.DB().NewQuery(`UPDATE {{sessions}} SET [[dirty]] = TRUE, [[rebuild]] = TRUE WHERE [[samplesPurged]] = FALSE AND [[sampleCount]] > 0
 			AND [[sampleCount]] = (SELECT COUNT(*) FROM {{telemetry_samples}} t WHERE t.[[session]] = {{sessions}}.[[id]])`).Execute()
 		return err
 	}, func(app core.App) error {
-		for name, fields := range map[string][]string{"trips": {"stats"}, "live_vehicle_states": {"warnings", "rangeM"}, "routes": {"driven"}, "integration_configs": {"weekly", "lastWeekly"}} {
+		for name, fields := range map[string][]string{"route_graphs": {"world"}, "trips": {"stats"}, "live_vehicle_states": {"warnings", "rangeM"}, "routes": {"driven"}, "integration_configs": {"weekly", "lastWeekly"}} {
 			c, err := app.FindCollectionByNameOrId(name)
 			if err != nil {
 				return err

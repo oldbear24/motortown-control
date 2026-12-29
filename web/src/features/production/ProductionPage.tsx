@@ -1,10 +1,11 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../../app/context";
 import { Button, Empty, Input, Page, Panel, Select, Table, useFeedback } from "../../components/ui";
 import { call } from "../../lib/api";
 import { distance, num, withUnit } from "../../lib/format";
-import type { Site } from "../../types";
+import type { Preview, Site } from "../../types";
 import { createJobs, useDistances, wayText } from "../jobs/JobsPage";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import { useMapLayers } from "../map/useMapLayers";
@@ -87,19 +88,32 @@ function Supply({ e, cargo, made }: { e: Economy; cargo: string; made: Maker[] }
   const [choice, setChoice] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [map, setMap] = useWorldMap();
-  useMapLayers(map, { places: false, roads: true }, false);
+  const layers = useMapLayers(map, { places: false, roads: true }, false);
   const target = options[chosen] ?? options[0];
   const result = useMemo(() => (target ? plan(e, target.site, target.recipe, runs, choice) : { hauls: [], missing: [] }), [e, target, runs, choice]);
   const { hauls, missing } = result;
+  // The way by road, as far as roads are known.
+  const graph = layers.graphs.at(-1)?.id ?? "driven";
+  const stops = hauls.flatMap((h) => [h.from, h.to]).map((s) => ({ x: s.x, y: s.y, label: "", dwellSeconds: 0, action: "stop", point: "", cargo: "", amount: null }));
+  const lines = useQuery({
+    queryKey: ["chain-lines", company.id, graph, stops.map((s) => [s.x, s.y])],
+    enabled: layers.ready && stops.length > 0 && stops.length <= 100,
+    staleTime: 60_000,
+    queryFn: () => call<Preview>("POST", "/routes/preview", { company: company.id, stops, loop: false, graph, assumptions: {} }),
+  });
+  const found = lines.data?.legs;
   useEffect(() => {
     if (!map) return;
-    const legs = hauls.map((h) => ({ method: "straight_line", coordinates: [[h.from.x, h.from.y], [h.to.x, h.to.y]] as [number, number][] }));
+    const legs = hauls.map((h, i) => {
+      const leg = found?.[i * 2]; // every second leg is a transport, the others lead to the next one
+      return leg?.coordinates ? leg : { method: "straight_line", coordinates: [[h.from.x, h.from.y], [h.to.x, h.to.y]] as [number, number][] };
+    });
     // The factory comes first, because its name is the most important one.
     const places = [...new Map([target?.site, ...hauls.flatMap((h) => [h.from, h.to])].flatMap((s) => (s ? [[s.id, s] as const] : []))).values()];
     map.setRoute([], legs, null);
     map.setSites(places.map((s) => ({ x: s.x, y: s.y, title: s.name, lines: [s.kind], strong: true })));
-    if (places.length) map.fit(places);
-  }, [map, hauls, target]);
+    if (places.length) map.fit([...places, ...legs.flatMap((l) => (l.coordinates ?? []).map(([x, y]) => ({ x, y })))]);
+  }, [map, hauls, target, found]);
   const ways = useDistances(company.id, hauls.map((h) => [h.from.x, h.from.y, h.to.x, h.to.y]));
   if (!target) return null;
   const name = `${cargoName(e, cargo)} chain`;
@@ -162,7 +176,7 @@ function Source({ e, haul, onChoose }: { e: Economy; haul: Haul; onChoose: (id: 
   const others = [...haul.sources].sort((a, b) => straight(a, haul.to) - straight(b, haul.to));
   return (
     <select aria-label={`Where to load ${cargoName(e, haul.cargo)}`} value={haul.from.id} onChange={(x) => onChoose(x.target.value)} className="min-h-9 max-w-72 rounded-md border border-line bg-surface px-2 pt-0.5">
-      {others.map((s) => <option key={s.id} value={s.id}>{place(s)} ({distance(straight(s, haul.to))})</option>)}
+      {others.map((s) => <option key={s.id} value={s.id}>{place(s)} ({distance(straight(s, haul.to))} straight)</option>)}
     </select>
   );
 }

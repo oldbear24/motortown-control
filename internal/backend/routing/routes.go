@@ -19,7 +19,7 @@ const (
 	bodyLimit    = 128 << 10
 	graphLimit   = 20 << 20
 	maxStops     = 100
-	defaultSnapM = 75.0
+	defaultSnapM = 100.0
 	siteSnapM    = 200.0 // factories are large, and roads are recorded up to their gate only
 )
 
