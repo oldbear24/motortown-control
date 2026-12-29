@@ -2,7 +2,7 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
-## 0.3.0 – not released yet
+## 0.3.0 – 2026-12-29
 
 - **Every value of the game is recorded, kept and shown**, live and for any moment of a trip. New are for example ABS, traction control, slip,
   springs, wheel loads, forces, lean, gears, lights and race checkpoints. Before, tyre wear and most other values were lost after 24 hours.
