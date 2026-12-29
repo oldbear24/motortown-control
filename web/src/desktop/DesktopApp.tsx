@@ -288,7 +288,7 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
           <div><dt>Fuel used</dt><dd>{trip.energyUsedKwh !== null ? withUnit(trip.energyUsedKwh, "kWh", 1) : withUnit(trip.fuelUsedL, "L", 1)}</dd></div>
         </dl>
       </Panel>
-      <History title="During the trip" points={track.data ?? none} onMoment={onMoment} />
+      <History title="During the trip" points={track.data ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} />
     </Page>
   );
 }

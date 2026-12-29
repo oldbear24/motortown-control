@@ -3,7 +3,7 @@ import { TestAgent, TestApp } from "./agent";
 
 // Creates the pictures in docs/images. Run: SCREENSHOTS=1 npx playwright test screenshots
 test.skip(!process.env.SCREENSHOTS, "only on request");
-test.setTimeout(240_000);
+test.describe.configure({ timeout: 240_000 });
 
 const out = "../docs/images";
 
@@ -73,6 +73,12 @@ test("screenshots of the demo", async ({ browser }) => {
     await page.getByRole("row", { name: /Jana Mala/ }).getByRole("link").first().click();
     await page.waitForTimeout(2500);
     await page.screenshot({ path: `${out}/trip.png`, fullPage: false });
+    await page.getByRole("button", { name: "Tyres and brakes" }).click();
+    await page.getByLabel("Show").selectOption("tire");
+    await page.getByRole("heading", { name: "During the trip" }).scrollIntoViewIfNeeded();
+    await page.locator("main").evaluate((m) => m.scrollBy(0, 480));
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: `${out}/tyres.png` });
     await page.emulateMedia({ colorScheme: "dark" });
     await shot("/map", "map-night");
     await shot("/driving", "driving-night");

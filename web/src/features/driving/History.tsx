@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import { LinesChart, TimeChart } from "../../components/charts";
 import { Panel, Select, Tabs } from "../../components/ui";
 import { num } from "../../lib/format";
-import type { Position } from "../../types";
+import type { Position, VehicleRef } from "../../types";
 import { AllValues } from "./AllValues";
 import { type Group, type Value, type Values, type WheelKey, axleName, axles, groups, sideNames, values, wheelValues } from "./values";
 
@@ -20,7 +20,7 @@ const highest = (key: WheelKey, factor: number) => (m: Values) => {
 type Tab = "Overview" | "Tyres and brakes" | Group;
 
 /** What happened over time: every value of the game, by subject. */
-export function History({ title, points, onMoment }: { title: string; points: Moment[]; onMoment?: (p: Position | null) => void }) {
+export function History({ title, points, vehicle, onMoment }: { title: string; points: Moment[]; vehicle?: VehicleRef | null; onMoment?: (p: Position | null) => void }) {
   const [tab, setTab] = useState<Tab>("Overview");
   const times = useMemo(() => points.map((p) => Date.parse(p.at)), [points]);
   const wheels = points.some((p) => p.metrics.wheels?.length);
@@ -56,7 +56,7 @@ export function History({ title, points, onMoment }: { title: string; points: Mo
           </div>
         )}
       </Panel>
-      {onMoment && points.length > 1 && <AtMoment points={points} onMoment={onMoment} />}
+      {onMoment && points.length > 1 && <AtMoment points={points} vehicle={vehicle} onMoment={onMoment} />}
     </>
   );
 }
@@ -130,7 +130,7 @@ export function AxleCharts({ label, unit, decimals, axles: list, dots }: { label
     low = Math.min(low, value);
     high = Math.max(high, value);
   }
-  const room = Math.max((high - low) * 0.1, 10 ** -decimals);
+  const room = Math.max((high - low) * 0.1, 5 * 10 ** -decimals);
   const domain: [number, number] | undefined = low <= high ? [low >= 0 ? Math.max(0, low - room) : low - room, high + room] : undefined;
   return (
     <Grid>
@@ -141,7 +141,7 @@ export function AxleCharts({ label, unit, decimals, axles: list, dots }: { label
   );
 }
 
-function AtMoment({ points, onMoment }: { points: Moment[]; onMoment: (p: Position | null) => void }) {
+function AtMoment({ points, vehicle, onMoment }: { points: Moment[]; vehicle?: VehicleRef | null; onMoment: (p: Position | null) => void }) {
   const [index, setIndex] = useState(points.length - 1);
   const id = useId();
   const point = points[Math.min(index, points.length - 1)];
@@ -159,7 +159,7 @@ function AtMoment({ points, onMoment }: { points: Moment[]; onMoment: (p: Positi
         <input id={id} type="range" min={0} max={points.length - 1} value={Math.min(index, points.length - 1)} aria-valuetext={time} onChange={(e) => setIndex(Number(e.target.value))} className="w-full accent-sign" />
         <p className="text-sm text-soft">Move the slider to any moment of the trip. The orange dot on the map shows the place.</p>
       </div>
-      <AllValues m={point.metrics} position={position} />
+      <AllValues m={point.metrics} vehicle={vehicle} position={position} />
     </Panel>
   );
 }

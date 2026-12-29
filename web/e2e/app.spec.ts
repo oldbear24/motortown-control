@@ -2,8 +2,7 @@ import { type Page, expect, test } from "@playwright/test";
 import { TestApp } from "./agent";
 import { world } from "./zip";
 
-test.describe.configure({ mode: "serial" });
-test.setTimeout(150_000);
+test.describe.configure({ mode: "serial", timeout: 150_000 });
 
 const app = new TestApp(43_351);
 let page: Page;

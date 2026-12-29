@@ -92,7 +92,7 @@ function Details({ trip }: { trip: Trip }) {
         </dl>
         {remarks.length > 0 && <ul className="mt-4 grid gap-1 border-t border-line pt-3 text-sm text-soft">{remarks.map((r) => <li key={String(r)}>{r}</li>)}</ul>}
       </Panel>
-      <History title="During the trip" points={track.data?.points ?? none} onMoment={onMoment} />
+      <History title="During the trip" points={track.data?.points ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} />
       <Panel title="Income and notes">
         {mine || can.plan ? (
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
