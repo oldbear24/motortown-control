@@ -76,7 +76,7 @@ func seal(plain, clientKey, auth []byte) ([]byte, error) {
 }
 
 // identity is the key with which this server identifies itself to push services (RFC
-// 8292). It is derived from the encryption key of the server, so nothing has to be stored.
+// 8292). It is derived from a secret that the server creates once.
 type identity struct {
 	key    *ecdsa.PrivateKey
 	public string

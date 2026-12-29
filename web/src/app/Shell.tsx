@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { cx } from "../components/ui";
-import { pb } from "../lib/api";
+import { signOut } from "../lib/signout";
 import { type Theme, applyTheme, currentTheme } from "./theme";
 import { useApp } from "./context";
 
@@ -14,6 +14,7 @@ const icons: Record<string, string> = {
   Production: "M3 20V9l5 3V9l5 3V9l5 3v8zM3 20h18M18 12V4h3v16M7 16h2M12 16h2",
   Jobs: "M4 7h16v13H4zM9 7V4h6v3M8 13l3 3 5-6",
   Ranking: "M4 20v-7h5v7M9.500 20V8h5v12M15 20v-5h5v5M3 20h18",
+  Challenges: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 13V9M9 2h6M12 2v3M18 6l1.500-1.500",
   Condition: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v6M12 15v6M3 12h6M15 12h6",
   Trips: "M4 4v16h16M7 15l4-5 3 3 5-7",
   Analytics: "M5 20V11M12 20V4M19 20v-6",
@@ -22,7 +23,7 @@ const icons: Record<string, string> = {
 };
 const nav: [string, string][] = [
   ["/", "Overview"], ["/map", "Map"], ["/driving", "Driving"], ["/fleet", "Fleet"], ["/routes", "Routes"], ["/production", "Production"], ["/jobs", "Jobs"],
-  ["/trips", "Trips"], ["/condition", "Condition"], ["/ranking", "Ranking"], ["/analytics", "Analytics"], ["/agents", "App"], ["/organization", "Organization"],
+  ["/trips", "Trips"], ["/condition", "Condition"], ["/ranking", "Ranking"], ["/challenges", "Challenges"], ["/analytics", "Analytics"], ["/agents", "App"], ["/organization", "Organization"],
 ];
 const mobile = new Set(["Overview", "Map", "Driving", "Fleet"]);
 
@@ -74,7 +75,7 @@ export function Shell({ children }: { children: ReactNode }) {
         <NavLink to="/profile" title="My profile" className="min-w-0 truncate font-semibold underline-offset-4 hover:underline">
           {user.name}
         </NavLink>
-        <button type="button" onClick={() => pb.authStore.clear()} className="shrink-0 rounded px-1.5 py-1 font-semibold underline-offset-4 hover:underline">
+        <button type="button" onClick={() => void signOut()} className="shrink-0 rounded px-1.5 py-1 font-semibold underline-offset-4 hover:underline">
           Sign out
         </button>
       </div>

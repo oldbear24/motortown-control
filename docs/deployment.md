@@ -75,6 +75,8 @@ The server creates a consistent archive every night at 03:00 UTC and keeps seven
 ./scripts/backup.sh /mnt/backups/motortown
 ```
 
+Notifications on phones need HTTPS and no setup. Their key is part of the database, so a restored backup keeps them working.
+
 Keep `.env` as well: stored webhooks cannot be read without the same `APP_ENCRYPTION_KEY`.
 
 Restore into an **empty** volume:

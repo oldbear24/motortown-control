@@ -6,6 +6,7 @@ package push
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,7 +62,7 @@ type job struct {
 	m     Message
 }
 
-// Service holds the feature's dependencies. Without an encryption key it does nothing.
+// Service holds the feature's dependencies.
 type Service struct {
 	app     core.App
 	id      *identity
@@ -76,16 +77,29 @@ type Service struct {
 
 // New creates the service.
 func New(app core.App, cfg kit.Config) *Service {
-	s := &Service{app: app, contact: cfg.PublicURL, queue: make(chan job, queueSize), Known: known,
+	return &Service{app: app, contact: cfg.PublicURL, queue: make(chan job, queueSize), Known: known,
 		client: &http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
-	if len(cfg.EncryptionKey) > 0 {
-		id, err := newIdentity(cfg.EncryptionKey)
+}
+
+// load reads the identity of this server and creates it at the first start. It has to stay
+// the same, because every subscription is made for it.
+func (s *Service) load() error {
+	r, err := s.app.FindFirstRecordByData("server_keys", "purpose", "push")
+	if errors.Is(err, sql.ErrNoRows) {
+		c, err := s.app.FindCachedCollectionByNameOrId("server_keys")
 		if err != nil {
-			app.Logger().Error("notifications on phones are not available", "error", err.Error())
+			return err
 		}
-		s.id = id
+		r = core.NewRecord(c)
+		r.Load(map[string]any{"purpose": "push", "secret": kit.RandomToken()})
+		if err := s.app.Save(r); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
 	}
-	return s
+	s.id, err = newIdentity([]byte(r.GetString("secret")))
+	return err
 }
 
 // SetClient replaces the HTTP client in tests.
@@ -123,7 +137,7 @@ func (s *Service) Flush(ctx context.Context) {
 // Send queues a message for the devices of these people. It never blocks: when the queue is
 // full, the message is lost, because nothing important may depend on it.
 func (s *Service) Send(users []string, m Message) {
-	if s == nil || s.id == nil || len(users) == 0 {
+	if s.id == nil || len(users) == 0 {
 		return
 	}
 	select {
@@ -135,7 +149,7 @@ func (s *Service) Send(users []string, m Message) {
 
 // Members queues a message for the members of an organization, except one.
 func (s *Service) Members(company, except string, m Message) {
-	if s == nil || s.id == nil {
+	if s.id == nil {
 		return
 	}
 	list, err := s.app.FindAllRecords("memberships", dbx.HashExp{"company": company})
@@ -225,18 +239,17 @@ func (s *Service) endpoint(raw string) (*url.URL, error) {
 }
 
 // Register installs the routes.
-func (s *Service) Register(se *core.ServeEvent) {
+func (s *Service) Register(se *core.ServeEvent) error {
+	if err := s.load(); err != nil {
+		return err
+	}
 	limit := kit.NewLimiter(10*time.Second, 5)
 	g := se.Router.Group(kit.Prefix)
 	g.GET("/push", kit.Handle(func(e *core.RequestEvent) error {
 		if _, err := kit.User(e); err != nil {
 			return err
 		}
-		key := ""
-		if s.id != nil {
-			key = s.id.public
-		}
-		return e.JSON(http.StatusOK, map[string]any{"available": s.id != nil, "publicKey": key, "kinds": Kinds})
+		return e.JSON(http.StatusOK, map[string]any{"publicKey": s.id.public, "kinds": Kinds})
 	}))
 	g.POST("/push/subscribe", kit.Handle(s.subscribe))
 	g.POST("/push/unsubscribe", kit.Handle(func(e *core.RequestEvent) error {
@@ -269,6 +282,7 @@ func (s *Service) Register(se *core.ServeEvent) {
 		}
 		return e.NoContent(http.StatusNoContent)
 	}))
+	return nil
 }
 
 // own returns the subscription named in the request if it belongs to the user, or nil.
@@ -303,9 +317,6 @@ func (s *Service) subscribe(e *core.RequestEvent) error {
 	}
 	if err := kit.Decode(e, 4<<10, &in); err != nil {
 		return err
-	}
-	if s.id == nil {
-		return kit.Fail(http.StatusServiceUnavailable, "encryption_key_missing", "The server has no encryption key, so it cannot send notifications.")
 	}
 	key, err1 := b64.DecodeString(strings.TrimRight(in.P256dh, "="))
 	auth, err2 := b64.DecodeString(strings.TrimRight(in.Auth, "="))

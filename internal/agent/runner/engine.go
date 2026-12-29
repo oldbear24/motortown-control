@@ -674,6 +674,22 @@ func (e *Engine) Orders(ctx context.Context) (json.RawMessage, error) {
 	return nil, nil
 }
 
+// Navigate returns the way to a place by the roads that the organization knows.
+func (e *Engine) Navigate(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
+	if l := e.current(); l != nil {
+		return l.client.Navigate(ctx, in)
+	}
+	return nil, errors.New("the app is not connected")
+}
+
+// Distances measures several ways by the roads that the organization knows.
+func (e *Engine) Distances(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
+	if l := e.current(); l != nil {
+		return l.client.Distances(ctx, in)
+	}
+	return nil, errors.New("the app is not connected")
+}
+
 // ChangeOrder takes, releases or finishes a job.
 func (e *Engine) ChangeOrder(ctx context.Context, id, action string) error {
 	if l := e.current(); l != nil {

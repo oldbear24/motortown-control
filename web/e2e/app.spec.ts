@@ -53,7 +53,8 @@ test("a drive survives closing the app", async () => {
   // Every value of the drive can be looked up, also tyre wear, and wear over all trips.
   await page.getByRole("button", { name: "Tyres and brakes" }).click();
   await expect(page.getByRole("figure", { name: /Wear, rear axle/ })).toBeVisible();
-  await page.getByRole("slider").fill("1");
+  const slider = page.getByRole("slider");
+  await slider.fill(String(Number(await slider.getAttribute("min")) + 5000));
   await expect(page.getByText("Transmission", { exact: true })).toBeVisible();
   await expect(page.locator(".leaflet-route-pane path")).toBeAttached();
   await open("Condition");
@@ -112,6 +113,10 @@ test("it is connected through the browser and sends the earlier drive", async ({
   await expect(page.getByText("30 × Coal, Coal Pit to Steel Mill")).toBeVisible();
   await page.getByRole("button", { name: "Large gauges" }).click();
   await expect(page.getByText("Job: 30 × Coal, Coal Pit to Steel Mill")).toBeVisible();
+  await expect(page.getByRole("status", { name: "Navigation" })).toContainText("Load at Coal Pit", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(page.locator(".vehicle-marker", { hasText: "You" })).toBeVisible();
+  await page.getByRole("button", { name: "Values" }).click();
   await page.keyboard.press("Escape");
   await open("Map");
   await expect(page.locator("img.world-image")).toHaveCount(2, { timeout: 45_000 });

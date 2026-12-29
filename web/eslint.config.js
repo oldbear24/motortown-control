@@ -6,6 +6,7 @@ export default tseslint.config(
   { ignores: ["dist", "node_modules", "playwright-report", "test-results"] },
   js.configs.recommended,
   ...tseslint.configs.strict,
+  { files: ["public/sw.js"], languageOptions: { globals: { self: "readonly", URL: "readonly" } } },
   { files: ["e2e/*.mjs"], languageOptions: { globals: { process: "readonly" } } },
   {
     files: ["src/**/*.{ts,tsx}"],

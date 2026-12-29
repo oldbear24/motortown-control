@@ -1,16 +1,15 @@
-import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { LinesChart, TimeChart } from "../../components/charts";
-import { Panel, Select, Tabs } from "../../components/ui";
-import { num } from "../../lib/format";
-import type { Position, VehicleRef } from "../../types";
+import { Button, Panel, Select, Tabs } from "../../components/ui";
+import { gear, num } from "../../lib/format";
+import type { VehicleRef } from "../../types";
 import { AllValues } from "./AllValues";
+import { CompareDrives, type OtherDrives, type Rival } from "./CompareDrives";
+import { type Dot, type Recorded, dots, placeAt } from "./replay";
 import { type Group, type Value, type Values, type WheelKey, axleName, axles, groups, sideNames, values, wheelValues } from "./values";
 
-export interface Moment {
-  at: string;
-  metrics: Values;
-  position?: Position | null;
-}
+export type Moment = Recorded;
+type Place = { x: number; y: number } | null;
 const overview = ["speedKmh", "rpm", "coolantTempC", "fuelPercent"];
 const highest = (key: WheelKey, factor: number) => (m: Values) => {
   const all = (m.wheels ?? []).flatMap((w) => w[key] ?? []);
@@ -20,8 +19,11 @@ const highest = (key: WheelKey, factor: number) => (m: Values) => {
 type Tab = "Overview" | "Tyres and brakes" | Group;
 
 /** What happened over time: every value of the game, by subject. */
-export function History({ title, points, vehicle, onMoment }: { title: string; points: Moment[]; vehicle?: VehicleRef | null; onMoment?: (p: Position | null) => void }) {
+export function History({ title, points, vehicle, onMoment, others }: { title: string; points: Moment[]; vehicle?: VehicleRef | null; /** Shows a moment on the map: this drive and the compared one. */ onMoment?: (p: Place, other: Place) => void; others?: OtherDrives }) {
   const [tab, setTab] = useState<Tab>("Overview");
+  const track = useMemo(() => (onMoment ? dots(points) : []), [points, onMoment]);
+  const [rival, setRival] = useState<{ at: Rival } | null>(null);
+  const onRival = useCallback((at: Rival | null) => setRival(at && { at }), []);
   const times = useMemo(() => points.map((p) => Date.parse(p.at)), [points]);
   const wheels = points.some((p) => p.metrics.wheels?.length);
   // A subject appears when the recording has something about it.
@@ -56,7 +58,8 @@ export function History({ title, points, vehicle, onMoment }: { title: string; p
           </div>
         )}
       </Panel>
-      {onMoment && points.length > 1 && <AtMoment points={points} vehicle={vehicle} onMoment={onMoment} />}
+      {onMoment && points.length > 1 && <Replay points={points} times={times} track={track} vehicle={vehicle} rival={rival?.at} onMoment={onMoment} />}
+      {others && points.length > 1 && <CompareDrives own={track} others={others} onRival={onRival} />}
     </>
   );
 }
@@ -141,25 +144,61 @@ export function AxleCharts({ label, unit, decimals, axles: list, dots }: { label
   );
 }
 
-function AtMoment({ points, vehicle, onMoment }: { points: Moment[]; vehicle?: VehicleRef | null; onMoment: (p: Position | null) => void }) {
-  const [index, setIndex] = useState(points.length - 1);
+const speeds: [string, string][] = [["1", "Real time"], ["5", "5 times"], ["20", "20 times"], ["60", "60 times"]];
+
+/** Plays a drive back on the map, or shows one moment of it. */
+function Replay({ points, times, track, vehicle, rival, onMoment }: { points: Moment[]; times: number[]; track: Dot[]; vehicle?: VehicleRef | null; rival: Rival | undefined; onMoment: (p: Place, other: Place) => void }) {
+  const [from, to] = [times[0] as number, times.at(-1) as number];
+  const [t, setT] = useState(to);
+  const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState("5");
   const id = useId();
-  const point = points[Math.min(index, points.length - 1)];
-  const position = point?.position ?? null;
+  // While somebody drives, the end moves on.
+  const now = Math.min(Math.max(t, from), to);
+  const index = Math.max(0, times.findLastIndex((x) => x <= now));
+  const point = points[index] as Moment;
+  const clock = useRef(now);
+  clock.current = now;
   useEffect(() => {
-    onMoment(position);
-    return () => onMoment(null);
-  }, [onMoment, position]);
-  if (!point) return null;
-  const time = new Date(point.at).toLocaleTimeString("en-GB");
+    if (!playing) return;
+    let frame = 0;
+    let last = performance.now();
+    const step = (at: number) => {
+      if (at - last >= 40) { // 25 pictures a second are smooth enough
+        const next = Math.min(to, clock.current + (at - last) * Number(speed));
+        last = at;
+        setT(next);
+        if (next >= to) return setPlaying(false);
+      }
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [playing, speed, to]);
+  useEffect(() => {
+    onMoment(placeAt(track, now), rival?.(now) ?? null);
+  }, [onMoment, track, rival, now]);
+  useEffect(() => () => onMoment(null, null), [onMoment]);
+  const time = new Date(now).toLocaleTimeString("en-GB");
+  const m = point.metrics;
   return (
-    <Panel title="Everything at one moment">
-      <div className="mb-5 grid gap-1">
+    <Panel title="Replay">
+      <div className="mb-5 grid gap-3">
+        <div className="flex flex-wrap items-end gap-4">
+          <Button tone="primary" className="min-w-24" onClick={() => { if (!playing && now >= to) setT(from); setPlaying(!playing); }}>{playing ? "Pause" : "Play"}</Button>
+          <div className="w-36"><Select label="Replay speed" value={speed} onChange={(e) => setSpeed(e.target.value)} options={speeds} /></div>
+          <dl className="flex flex-wrap gap-x-6 [&_dd]:text-2xl [&_dd]:leading-tight [&_dd]:font-bold [&_dt]:text-sm [&_dt]:text-soft">
+            <div><dt>Speed</dt><dd>{num(m.speedKmh) ?? "–"} <span className="text-base font-normal">km/h</span></dd></div>
+            <div><dt>Gear</dt><dd>{m.gear == null ? "–" : gear(m.gear)}</dd></div>
+            <div><dt>Engine</dt><dd>{num(m.rpm) ?? "–"} <span className="text-base font-normal">rpm</span></dd></div>
+            <div><dt>Coolant</dt><dd>{num(m.coolantTempC) ?? "–"} <span className="text-base font-normal">°C</span></dd></div>
+          </dl>
+        </div>
         <label htmlFor={id} className="font-semibold">Time: {time}</label>
-        <input id={id} type="range" min={0} max={points.length - 1} value={Math.min(index, points.length - 1)} aria-valuetext={time} onChange={(e) => setIndex(Number(e.target.value))} className="w-full accent-sign" />
-        <p className="text-sm text-soft">Move the slider to any moment of the trip. The orange dot on the map shows the place.</p>
+        <input id={id} type="range" min={from} max={to} step={1000} value={now} aria-valuetext={time} onChange={(e) => { setPlaying(false); setT(Number(e.target.value)); }} className="w-full accent-sign" />
+        <p className="text-sm text-soft">The orange dot on the map shows the place. All values of this moment are below.</p>
       </div>
-      <AllValues m={point.metrics} vehicle={vehicle} position={position} />
+      <AllValues m={m} vehicle={vehicle} position={point.position ?? null} />
     </Panel>
   );
 }

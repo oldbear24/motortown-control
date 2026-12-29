@@ -15,7 +15,7 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY data/ data/
 COPY --from=web /cmd/app/dist cmd/app/dist
-ARG VERSION=0.4.0-dev
+ARG VERSION=0.5.0-dev
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/server ./cmd/server \
  && mkdir -p /out/pb_data /out/download \

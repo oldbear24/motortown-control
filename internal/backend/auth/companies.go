@@ -245,8 +245,8 @@ func (s *Service) deleteCompany(e *core.RequestEvent) error {
 
 // exportTables lists what belongs to a data export. Credentials, codes, invitations and
 // integration secrets are deliberately absent.
-var exportTables = []string{"vehicles", "routes", "route_stops", "map_points", "game_servers", "worlds", "sessions", "trips",
-	"trip_breadcrumbs", "audit_events"}
+var exportTables = []string{"vehicles", "routes", "route_stops", "map_points", "game_servers", "worlds", "vehicle_links", "sessions", "trips",
+	"trip_breadcrumbs", "orders", "handlings", "challenges", "challenge_runs", "audit_events"}
 
 func (s *Service) exportCompany(e *core.RequestEvent) error {
 	id := e.Request.PathValue("id")

@@ -25,7 +25,8 @@ export function TripStatsPanel({ trip, currency = "" }: { trip: Facts; currency?
       ["Braking from 100 km/h", s.brake100M === null ? "Not braked to a stop" : `about ${num(s.brake100M)} m`],
     );
   }
-  if (trip.balanceChange != null) rows.push(["Change of your money", `${trip.balanceChange > 0 ? "+" : ""}${num(trip.balanceChange)} ${currency}`.trim(), "Includes purchases"]);
+  if (s?.earned != null) rows.push(["Income", `${num(s.earned)} ${currency}`.trim(), `From the balance. Spent: ${num(s.spent ?? 0)}`]);
+  else if (trip.balanceChange != null) rows.push(["Change of your money", `${trip.balanceChange > 0 ? "+" : ""}${num(trip.balanceChange)} ${currency}`.trim(), "Includes purchases"]);
   return (
     <dl className="grid grid-cols-2 gap-x-8 gap-y-4 sm:grid-cols-3 lg:grid-cols-4 [&_dd]:font-semibold [&_dt]:text-sm [&_dt]:text-soft">
       {rows.map(([k, v, note]) => (

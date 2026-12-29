@@ -25,6 +25,7 @@ const ConditionPage = lazy(() => import("../features/condition/ConditionPage"));
 const ProductionPage = lazy(() => import("../features/production/ProductionPage"));
 const JobsPage = lazy(() => import("../features/jobs/JobsPage"));
 const RankingPage = lazy(() => import("../features/ranking/RankingPage"));
+const ChallengesPage = lazy(() => import("../features/challenges/ChallengesPage"));
 const CockpitPage = lazy(() => import("../features/cockpit/CockpitPage"));
 const AnalyticsPage = lazy(() => import("../features/analytics/AnalyticsPage"));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage"));
@@ -111,6 +112,7 @@ function InCompany({ user, company, companies, select }: { user: AppState["user"
                   <Route path="/trips" element={<TripsPage />} />
                   <Route path="/trips/:id" element={<TripPage />} />
                   <Route path="/jobs" element={<JobsPage />} />
+                  <Route path="/challenges" element={<ChallengesPage />} />
                   <Route path="/ranking" element={<RankingPage />} />
                   <Route path="/condition" element={<ConditionPage />} />
                   <Route path="/production" element={<ProductionPage />} />

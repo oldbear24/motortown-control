@@ -3,6 +3,7 @@ import { type Theme, applyTheme, currentTheme } from "../app/theme";
 import { Button, Check, Empty, Input, Loaded, Notice, Page, Panel, Select, Status, Table, cx, useFeedback } from "../components/ui";
 import { type ConditionTrip, Change, ConditionView, tripDate, worst } from "../features/condition/ConditionView";
 import { Cockpit } from "../features/cockpit/Cockpit";
+import type { AskWay, Mate, Measure } from "../features/cockpit/guide";
 import { Dashboard } from "../features/driving/Dashboard";
 import { History } from "../features/driving/History";
 import { TripStatsPanel } from "../features/driving/TripStats";
@@ -10,12 +11,12 @@ import { Warnings } from "../features/driving/Warnings";
 import { jobText, progress } from "../features/jobs/jobs";
 import { PlaceToggles, usePlaces } from "../features/map/places";
 import { WorldMapView, useWorldMap } from "../features/map/WorldMapView";
-import type { VehicleMarker } from "../features/map/worldMap";
+import type { VehicleMarker, WorldMap, XY } from "../features/map/worldMap";
 import { methodText, segments } from "../features/trips/track";
 import { corners, firstView } from "../lib/coords";
 import { age, dateTime, distance, duration, num, withUnit } from "../lib/format";
 import { ageSeconds, defaultThresholds, describe, freshness } from "../lib/freshness";
-import type { Position, TrackPoint } from "../types";
+import type { TrackPoint } from "../types";
 import { type AppState, type LiveSample, type LocalOrder, type LocalTrip, local, useAppState, useHistory, useLive, useLocalOrders, useLocalWorld, useRoads, useTeam, useTrack, useTrips } from "./local";
 import { UpdateNotice, UpdateSettings } from "./Updates";
 
@@ -83,21 +84,50 @@ function SideStatus({ s }: { s: AppState }) {
   );
 }
 
+/** The images, roads and places that this PC knows. */
+function useLocalLayers(map: WorldMap | null, connected: boolean) {
+  const world = useLocalWorld();
+  const own = useRoads("/roads");
+  const team = useRoads("/team/roads", connected);
+  usePlaces(map, world.data?.places);
+  useEffect(() => map?.setImages(world.data?.images ?? []), [map, world.data]);
+  const lines = useMemo(() => (own.data?.lines ?? []).concat(team.data?.lines ?? []), [own.data, team.data]);
+  useEffect(() => map?.setDriven(lines), [map, lines]);
+}
+
+const askWay: AskWay = (body) => local("POST", "/navigation", body);
+const measure: Measure = (pairs) => local("POST", "/distances", { pairs });
+
 function LocalCockpit({ connected, close }: { connected: boolean; close: () => void }) {
   const live = useLive();
   const orders = useLocalOrders(connected);
+  const team = useTeam(connected);
+  const [map, setMap] = useWorldMap();
+  useLocalLayers(map, connected);
   const job = orders.data?.orders.find((o) => o.mine);
-  const fresh = !!live.data?.sample && live.data.ageMs < 5000;
+  const sample = live.data?.sample;
+  const fresh = !!sample && (live.data?.ageMs ?? 0) < 5000;
+  const [x, y, headingDeg] = [sample?.position?.x, sample?.position?.y, sample?.headingDeg ?? null];
+  const me = useMemo(() => (fresh && x !== undefined && y !== undefined ? { x, y, headingDeg } : null), [fresh, x, y, headingDeg]);
+  const mates = useMemo(() => {
+    const now = team.data ? Date.parse(team.data.serverTime) : 0;
+    return (team.data?.members ?? []).flatMap((t): Mate[] => (!t.own && t.position && freshness(t, now, defaultThresholds) === "live"
+      ? [{ id: t.id, name: t.name, x: t.position.x, y: t.position.y, headingDeg: t.metrics.headingDeg, speedKmh: t.metrics.speedKmh, fuelPercent: t.metrics.fuelPercent }] : []));
+  }, [team.data]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && !document.fullscreenElement && close();
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
   }, [close]);
-  return <Cockpit m={fresh && live.data?.sample ? live.data.sample : {}} rangeM={live.data?.rangeM} warnings={live.data?.warnings} job={job && `Job: ${jobText(job)}`} status={fresh ? "Live" : "Waiting for the game"} onClose={close} />;
+  return (
+    <Cockpit m={fresh && sample ? sample : {}} me={me} mates={mates} rangeM={live.data?.rangeM} warnings={live.data?.warnings} job={job} status={fresh ? "Live" : "Waiting for the game"}
+      ask={connected ? askWay : undefined} measure={connected ? measure : undefined} onMap={setMap} onClose={close} />
+  );
 }
 
 function JobsView({ s }: { s: AppState }) {
   const orders = useLocalOrders(s.connected);
+  const at = useLive().data?.sample?.position; // the nearest job comes first
   const { say, fail } = useFeedback();
   const [busy, setBusy] = useState("");
   if (!s.connected)
@@ -124,8 +154,9 @@ function JobsView({ s }: { s: AppState }) {
         {(data) => {
           const list = data?.orders ?? [];
           if (!list.length) return <Empty title="No open jobs"><p>Somebody who plans in your organization can create jobs on the website.</p></Empty>;
+          const far = (o: LocalOrder) => (at ? Math.hypot(o.fromX - at.x, o.fromY - at.y) : 0);
           return [true, false].map((mine) => {
-            const part = list.filter((o) => o.mine === mine);
+            const part = list.filter((o) => o.mine === mine).sort((a, b) => far(a) - far(b));
             return part.length > 0 && (
               <Panel key={String(mine)} title={mine ? "My jobs" : "Open jobs"}>
                 <ul className="divide-y divide-line">
@@ -133,7 +164,7 @@ function JobsView({ s }: { s: AppState }) {
                     <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
                       <div>
                         <p className="font-semibold">{jobText(o)}</p>
-                        <p className="text-soft">{o.mine ? progress(o) : [o.chain, o.note].filter(Boolean).join(". ")}</p>
+                        <p className="text-soft">{o.mine ? progress(o) : [at && `${distance(far(o))} away`, o.chain, o.note].filter(Boolean).join(". ")}</p>
                       </div>
                       <div className="flex gap-2">
                         {o.mine ? (
@@ -349,7 +380,15 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
     map?.setTrail(parts);
     if (parts.length) map?.fit(parts.flat(), 0);
   }, [map, parts]);
-  const onMoment = useCallback((p: Position | null) => map?.setCursor(p), [map]);
+  const onMoment = useCallback((p: XY | null, other: XY | null) => {
+    map?.setCursor(p, other);
+    if (p) map?.reveal(p);
+  }, [map]);
+  const list = useTrips().data;
+  const others = useMemo(() => ({
+    options: (list ?? []).filter((t) => t.id !== trip.id && (t.distanceM ?? 0) > 500).slice(0, 100).map((t): [string, string] => [t.id, `${dateTime(t.startedAt)}, ${t.vehicleRef?.name || "Unknown vehicle"}, ${distance(t.distanceM)}`]),
+    load: (id: string) => local<TrackPoint[]>("GET", `/trips/${encodeURIComponent(id)}/track`),
+  }), [list, trip.id]);
   const remove = async () => {
     if (!(await confirm({ title: "Delete this trip?", body: trip.synced ? "It is deleted from this PC. Your organization keeps the copy it received." : "It is deleted from this PC and will not be sent to an organization.", action: "Delete trip" }))) return;
     try {
@@ -377,7 +416,7 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
         </dl>
       </Panel>
       <Panel title="Consumption and driving style"><TripStatsPanel trip={trip} /></Panel>
-      <History title="During the trip" points={track.data ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} />
+      <History title="During the trip" points={track.data ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} others={others} />
     </Page>
   );
 }

@@ -77,6 +77,15 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 	post("/orders/{id}/{action}", func(r *http.Request) (any, error) {
 		return nil, e.ChangeOrder(r.Context(), r.PathValue("id"), r.PathValue("action"))
 	})
+	for path, ask := range map[string]func(context.Context, json.RawMessage) (json.RawMessage, error){"/navigation": e.Navigate, "/distances": e.Distances} {
+		post(path, func(r *http.Request) (any, error) {
+			var in json.RawMessage
+			if err := decode(r, &in); err != nil {
+				return nil, err
+			}
+			return ask(r.Context(), in)
+		})
+	}
 	post("/connect", h.connect)
 	post("/connect/cancel", func(*http.Request) (any, error) { e.CancelConnect(); return nil, nil })
 	post("/disconnect", func(r *http.Request) (any, error) {

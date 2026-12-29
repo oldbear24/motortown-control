@@ -6,12 +6,13 @@ import { Button, Dialog, Input, Loaded, Notice, Page, Panel, TextArea, useFeedba
 import { call, pb } from "../../lib/api";
 import { UNAVAILABLE, dateTime, distance, duration, num, parseTime, withUnit } from "../../lib/format";
 import { useCollection } from "../../lib/data";
-import type { Handling, Position, TrackPoint, Trip, Vehicle } from "../../types";
+import type { Handling, TrackPoint, Trip, Vehicle } from "../../types";
 import { Change, worst } from "../condition/ConditionView";
 import { History } from "../driving/History";
 import { TripStatsPanel } from "../driving/TripStats";
 import { LinkForm } from "../fleet/LinkForm";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
+import type { XY } from "../map/worldMap";
 import { useMapLayers } from "../map/useMapLayers";
 import { parseOptional } from "../routes/stops";
 import { methodText, segments } from "./track";
@@ -47,7 +48,15 @@ function Details({ trip }: { trip: Trip }) {
     map?.setTrail(parts);
     if (parts.length) map?.fit(parts.flat(), 0);
   }, [map, parts]);
-  const onMoment = useCallback((p: Position | null) => map?.setCursor(p), [map]);
+  const onMoment = useCallback((p: XY | null, other: XY | null) => {
+    map?.setCursor(p, other);
+    if (p) map?.reveal(p);
+  }, [map]);
+  const recent = useQuery({ queryKey: ["compare-with", company.id], staleTime: 60_000, queryFn: async () => (await pb.collection("trips").getList<Trip>(1, 100, { filter: pb.filter("company = {:c} && distanceM > 500", { c: company.id }), sort: "-startedAt", fields: "id,driver,startedAt,distanceM,vehicleRef" })).items });
+  const others = useMemo(() => ({
+    options: (recent.data ?? []).filter((t) => t.id !== trip.id).map((t): [string, string] => [t.id, `${memberName(t.driver)}, ${dateTime(t.startedAt.replace(" ", "T"), company.timezone)}, ${distance(t.distanceM)}`]),
+    load: async (other: string) => (await call<{ points: TrackPoint[] }>("GET", `/trips/${other}/track`)).points,
+  }), [recent.data, trip.id, memberName, company.timezone]);
   const [form, setForm] = useState({ earnings: trip.earnings === null ? "" : String(trip.earnings), costs: trip.costs === null ? "" : String(trip.costs), notes: trip.notes });
   const [busy, setBusy] = useState(false);
   const mine = trip.driver === user.id;
@@ -107,11 +116,11 @@ function Details({ trip }: { trip: Trip }) {
         <TripStatsPanel trip={trip} currency={company.currencyLabel} />
         {!!cargo.data?.length && (
           <ul className="mt-4 grid gap-1 border-t border-line pt-3">
-            {cargo.data.map((h) => <li key={h.id}><strong>{h.kg > 0 ? "Loaded" : "Unloaded"} {num(Math.abs(h.kg) / 1000, 2)} t</strong>{h.siteName && ` at ${h.siteName}`} <span className="text-soft">{new Date(h.at.replace(" ", "T")).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span></li>)}
+            {cargo.data.map((h) => <li key={h.id}><strong>{h.kg > 0 ? "Loaded" : "Unloaded"} {num(Math.abs(h.kg) / 1000, 2)} t</strong>{h.siteName && ` at ${h.siteName}`}{!!h.paid && `, your balance rose by ${num(h.paid)} ${company.currencyLabel}`.trimEnd()} <span className="text-soft">{new Date(h.at.replace(" ", "T")).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span></li>)}
           </ul>
         )}
       </Panel>
-      <History title="During the trip" points={track.data?.points ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} />
+      <History title="During the trip" points={track.data?.points ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} others={others} />
       <Panel title="Income and notes">
         {mine || can.plan ? (
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>

@@ -227,6 +227,17 @@ func (c *Client) Orders(ctx context.Context) (json.RawMessage, error) {
 	return out, err
 }
 
+// Navigate asks for the way to a place, or to the nearest one of a kind. The server uses
+// the position for the answer only.
+func (c *Client) Navigate(ctx context.Context, in json.RawMessage) (out json.RawMessage, err error) {
+	return out, c.post(ctx, "/agents/navigation", true, in, &out)
+}
+
+// Distances measures several ways by the known roads.
+func (c *Client) Distances(ctx context.Context, in json.RawMessage) (out json.RawMessage, err error) {
+	return out, c.post(ctx, "/agents/distances", true, in, &out)
+}
+
 // ChangeOrder applies an action to a job.
 func (c *Client) ChangeOrder(ctx context.Context, id, action string) error {
 	return c.post(ctx, "/agents/orders/"+url.PathEscape(id)+"/"+url.PathEscape(action), true, struct{}{}, nil)

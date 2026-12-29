@@ -72,7 +72,9 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		worlds.Register(se)
 		orders.Register(se, agents, notify)
 		challenges.Register(se)
-		notify.Register(se)
+		if err := notify.Register(se); err != nil {
+			return err
+		}
 		discord.Register(se)
 		g := se.Router.Group(kit.Prefix)
 		g.GET("/health", kit.Handle(health)).BindFunc(kit.NoActivityLog())

@@ -14,6 +14,23 @@ async function login(page: Page, who: { email: string; password: string }) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
+test("a phone can get notifications", async ({ page, context }) => {
+  // A real push service is not reachable here. The browser hands the message to the worker
+  // of the website itself. Only in CI, because it could appear on the screen of a PC.
+  test.skip(!process.env.CI);
+  await context.grantPermissions(["notifications"]);
+  await page.goto("/login");
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register("/sw.js");
+    await navigator.serviceWorker.ready;
+  });
+  const devtools = await context.newCDPSession(page);
+  const registration = new Promise<string>((done) => devtools.on("ServiceWorker.workerRegistrationUpdated", (e) => e.registrations[0] && done(e.registrations[0].registrationId)));
+  await devtools.send("ServiceWorker.enable");
+  await devtools.send("ServiceWorker.deliverPushMessage", { origin: new URL(page.url()).origin, registrationId: await registration, data: JSON.stringify({ title: "New job", body: "Coal, Coal Pit to Steel Mill", path: "/jobs", tag: "jobs" }) });
+  await expect.poll(() => page.evaluate(async () => (await (await navigator.serviceWorker.ready).getNotifications()).map((n) => `${n.title}: ${n.body}`))).toEqual(["New job: Coal, Coal Pit to Steel Mill"]);
+});
+
 test("the setup link from the log creates the administrator with a profile", async ({ page, baseURL }) => {
   const log = readFileSync(join(tmpdir(), `fleet-e2e-${new URL(baseURL ?? "").port}.log`), "utf8");
   const code = /\/setup#(\w{20})/.exec(log)?.[1];

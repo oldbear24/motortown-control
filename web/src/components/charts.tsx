@@ -60,13 +60,19 @@ function timeText(span: number): { tick: (t: number) => string; full: (t: number
   return { tick: date, full: (t) => `${date(t)}, ${clock(t).slice(0, 5)}` };
 }
 
+export interface Axis {
+  tick: (at: number) => string;
+  full: (at: number) => string;
+  head: string;
+}
+
 /** One measure over time, of up to four things. Every measure has its own chart, so scales are never mixed. Gaps in the data stay gaps. */
-export function LinesChart({ title, unit, series, decimals = 0, domain, dots }: { title: string; unit: string; series: Series[]; decimals?: number; domain?: [number, number]; dots?: boolean }) {
+export function LinesChart({ title, unit, series, decimals = 0, domain, dots, axis: along }: { title: string; unit: string; series: Series[]; decimals?: number; domain?: [number, number]; dots?: boolean; /** Something else than time. */ axis?: Axis }) {
   const shown = series.slice(0, colors.length);
   const times = [...new Set(shown.flatMap((s) => s.points.map((p) => p.at)))].sort((a, b) => a - b);
   const maps = shown.map((s) => new Map(s.points.map((p) => [p.at, p.value])));
   const rows = times.map((at) => ({ at, v: maps.map((m) => m.get(at) ?? null) }));
-  const { tick, full } = timeText((times.at(-1) ?? 0) - (times[0] ?? 0));
+  const { tick, full, head } = along ?? { ...timeText((times.at(-1) ?? 0) - (times[0] ?? 0)), head: "Time" };
   const step = Math.max(1, Math.ceil(rows.length / 60));
   return (
     <Frame
@@ -88,7 +94,7 @@ export function LinesChart({ title, unit, series, decimals = 0, domain, dots }: 
         </ResponsiveContainer>
       }
       table={
-        <Table caption={title} head={["Time", ...shown.map((s) => `${s.name} (${unit})`)]}>
+        <Table caption={title} head={[head, ...shown.map((s) => `${s.name} (${unit})`)]}>
           {rows.filter((_, i) => i % step === 0).map((r) => (
             <tr key={r.at}>
               <td>{full(r.at)}</td>

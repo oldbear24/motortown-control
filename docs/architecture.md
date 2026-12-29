@@ -26,6 +26,8 @@ collections and realtime; Go code adds what needs a transaction or a calculation
 | `fleet` | Hooks that keep every relation inside one company |
 | `jobs`, `integrations` | Trips every 15 s, warnings, weekly summary, retention; Discord |
 | `orders`, `worlds` | Jobs for members, matched with loading and unloading; imported worlds |
+| `challenges` | Time challenges: finds valid times in the drives |
+| `push` | Notifications for browsers and phones (Web Push) |
 
 ### Ingest
 

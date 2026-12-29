@@ -33,7 +33,13 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 | POST `/orders`, DELETE `/orders/{id}` | Dispatcher and above | Create jobs (up to 50); delete one |
 | POST `/orders/{id}/take`, `/release`, `/done`, `/reopen` | Member; afterwards its driver or a dispatcher | Take, give back, finish or repeat a job |
 | GET `/agents/orders`, POST `/agents/orders/{id}/{action}` | Agent | Open jobs and the own ones; the same actions |
-| POST `/routes/distances` | Member | Up to 100 distances by known roads, otherwise straight |
+| POST `/routes/distances`, `/agents/distances` | Member; agent | Up to 100 distances by known roads, otherwise straight |
+| POST `/navigation`, `/agents/navigation` | Member; agent | The way `from` a position `to` a place, or to the `nearest` `fuel` or `charger`, with turns. The position is not stored |
+| GET `/earnings?company=&from=&to=` | Member | What transports paid, from the rise of the balance while unloading |
+| POST `/challenges` | Member | Create a time challenge with `start`, `end` and an optional point `via` |
+| GET `/challenges/{id}/times` | Member | Best time of every driver, and the latest ones |
+| DELETE `/challenges/{id}` | Its creator, dispatcher and above | Delete it with its times |
+| GET `/push`, POST `/push/subscribe`, `/push/unsubscribe`, `/push/test` | User | Notifications for the own browser |
 | GET `/ranking?company=&from=&to=` | Member | Totals and averages of every driver |
 | POST `/worlds/import?company=` | Owner, administrator | Import a [world file](map-import.md#world-file) as the request body, up to 64 MB |
 | GET `/trips/{id}/track` | Member | Up to 2,000 track points with all values; `via` is the way from the previous point, `break` marks gaps |

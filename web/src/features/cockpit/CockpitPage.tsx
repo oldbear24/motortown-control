@@ -1,16 +1,21 @@
-import { useMemo } from "react";
+import { useCallback, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../../app/context";
+import { call } from "../../lib/api";
 import { useCollection, useNow } from "../../lib/data";
 import { parseTime } from "../../lib/format";
 import { describe, freshness } from "../../lib/freshness";
 import type { LiveState, Order } from "../../types";
-import { jobText } from "../jobs/jobs";
+import { useWorldMap } from "../map/WorldMapView";
+import { usePlaces } from "../map/places";
+import { useMapLayers } from "../map/useMapLayers";
+import { useEconomy } from "../production/economy";
 import { Cockpit, useScreenOn } from "./Cockpit";
+import type { AskWay, Mate, Measure } from "./guide";
 
 /** For a phone or tablet next to the monitor. */
 export default function CockpitPage() {
-  const { company, user, thresholds } = useApp();
+  const { company, user, thresholds, memberName } = useApp();
   const [params] = useSearchParams();
   const driver = params.get("driver") || user.id;
   const live = useCollection<LiveState>("live_vehicle_states", company.id);
@@ -18,11 +23,23 @@ export default function CockpitPage() {
   const now = useNow();
   const navigate = useNavigate();
   useScreenOn();
+  const [map, setMap] = useWorldMap();
+  useMapLayers(map, { places: true, roads: true }, false);
+  const { economy } = useEconomy(company.id);
+  usePlaces(map, economy?.places);
   const state = useMemo(() => (live.data ?? []).filter((s) => s.driver === driver).sort((a, b) => parseTime(b.observedAt) - parseTime(a.observedAt))[0], [live.data, driver]);
   const fresh = !!state && ["live", "stale"].includes(freshness(state, now, thresholds));
   const job = orders.data?.find((o) => o.status === "taken" && o.assignee === driver);
+  const me = useMemo(() => (fresh && state?.position ? { x: state.position.x, y: state.position.y, headingDeg: state.metrics.headingDeg } : null), [fresh, state]);
+  const mates = useMemo(
+    () => (live.data ?? []).flatMap((s): Mate[] => (s.driver !== driver && s.position && freshness(s, now, thresholds) === "live"
+      ? [{ id: s.id, name: memberName(s.driver), x: s.position.x, y: s.position.y, headingDeg: s.metrics.headingDeg, speedKmh: s.metrics.speedKmh, fuelPercent: s.metrics.fuelPercent }] : [])),
+    [live.data, driver, now, thresholds, memberName],
+  );
+  const ask = useCallback<AskWay>((body) => call("POST", "/navigation", { company: company.id, ...body }), [company.id]);
+  const measure = useCallback<Measure>((pairs) => call("POST", "/routes/distances", { company: company.id, pairs }), [company.id]);
   return (
-    <Cockpit m={fresh ? state.metrics : {}} rangeM={fresh ? state.rangeM : null} warnings={fresh ? state.warnings : null}
-      job={job && `Job: ${jobText(job)}`} status={state ? describe(state, now, thresholds) : "No driving data yet"} onClose={() => navigate("/driving")} />
+    <Cockpit m={fresh ? state.metrics : {}} me={me} mates={mates} rangeM={fresh ? state.rangeM : null} warnings={fresh ? state.warnings : null} job={job}
+      status={state ? describe(state, now, thresholds) : "No driving data yet"} ask={ask} measure={measure} onMap={setMap} onClose={() => navigate("/driving")} />
   );
 }

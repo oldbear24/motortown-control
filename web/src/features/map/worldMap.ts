@@ -171,7 +171,7 @@ export interface PlaceMarker extends MapPlace {
 export class WorldMap {
   readonly map: L.Map;
   private markers = new Map<string, L.Marker>();
-  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), cursor: L.layerGroup(), sites: L.layerGroup(), names: L.layerGroup(), places: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
+  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), course: L.layerGroup(), cursor: L.layerGroup(), sites: L.layerGroup(), names: L.layerGroup(), places: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
   private grid = new (Grid as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({ minZoom: -8, maxZoom: 3, noWrap: true });
   private readonly driven: DrivenRoads;
   private resize: ResizeObserver;
@@ -180,6 +180,8 @@ export class WorldMap {
   onClick: ((p: XY) => void) | null = null;
   /** When set, clicking a place reports it instead of showing its name. */
   onPlace: ((p: MapPoint) => void) | null = null;
+  /** The user moves the map by hand. */
+  onDrag: (() => void) | null = null;
 
   constructor(element: HTMLElement) {
     this.map = L.map(element, { crs: L.CRS.Simple, minZoom: -8, maxZoom: 3, zoomSnap: 0.25, fadeAnimation: false, zoomDelta: 0.75, attributionControl: false, zoomControl: false, center: [0, 0], zoom: -3 });
@@ -197,6 +199,7 @@ export class WorldMap {
     for (const g of Object.values(this.groups)) g.addTo(this.map);
     this.map.on("click", (e) => this.onClick?.(fromLatLng(e.latlng)));
     this.map.on("zoomend", this.nameSites);
+    this.map.on("dragstart", () => this.onDrag?.());
     this.resize = new ResizeObserver(() => this.map.invalidateSize({ animate: false }));
     this.resize.observe(element);
     window.addEventListener("themechange", this.redraw);
@@ -222,6 +225,15 @@ export class WorldMap {
   /** Distance between two places on the screen, in pixels. */
   pixels(a: XY, b: XY): number {
     return this.map.latLngToContainerPoint(toLatLng(a.x, a.y)).distanceTo(this.map.latLngToContainerPoint(toLatLng(b.x, b.y)));
+  }
+
+  setZoom(zoom: number): void {
+    this.map.setZoom(zoom, { animate: false });
+  }
+
+  /** Moves the map only when the place is not visible any more. */
+  reveal(p: XY): void {
+    if (!this.map.getBounds().pad(-0.1).contains(toLatLng(p.x, p.y))) this.map.panTo(toLatLng(p.x, p.y), { animate: false });
   }
 
   panTo(p: XY): void {
@@ -341,10 +353,27 @@ export class WorldMap {
     }
   };
 
-  /** Marks one place on the track. */
-  setCursor(p: XY | null): void {
+  /** Marks one place on the track, and the place of a second drive at the same time. */
+  setCursor(p: XY | null, other?: XY | null): void {
     this.groups.cursor.clearLayers();
-    if (p) L.circleMarker(toLatLng(p.x, p.y), { pane: "route", radius: 8, color: "#fff", weight: 3, fillColor: "var(--series-2)", fillOpacity: 1, interactive: false }).addTo(this.groups.cursor);
+    const dot = (at: XY, color: string) => L.circleMarker(toLatLng(at.x, at.y), { pane: "route", radius: 8, color: "#fff", weight: 3, fillColor: color, fillOpacity: 1, interactive: false }).addTo(this.groups.cursor);
+    if (other) dot(other, "var(--series-3)");
+    if (p) dot(p, "var(--series-2)");
+  }
+
+  /** Start, finish and the point in between of a challenge, with their real size. */
+  setCourse(c: { start: XY | null; via: XY | null; end: XY | null; radiusM: number }): void {
+    this.groups.course.clearLayers();
+    const parts: [XY | null, string, string, number][] = [[c.start, "Start", "#1d7a43", 1], [c.via, "In between", "#0b5cad", 2], [c.end, "Finish", "#b3261e", 1]];
+    const line = [c.start, c.via, c.end].flatMap((p) => (p ? [toLatLng(p.x, p.y)] : []));
+    if (line.length > 1) L.polyline(line, { pane: "route", color: "var(--ink)", weight: 2, dashArray: "2 9", interactive: false }).addTo(this.groups.course);
+    for (const [p, name, color, factor] of parts) {
+      if (!p) continue;
+      const at = toLatLng(p.x, p.y);
+      L.circle(at, { pane: "route", radius: c.radiusM * factor, color, weight: 2, fillOpacity: 0.25, interactive: false }).addTo(this.groups.course);
+      L.circleMarker(at, { pane: "route", radius: 6, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1, interactive: false }).addTo(this.groups.course);
+      L.tooltip({ permanent: true, direction: "right", offset: [8, 0], className: "site-name" }).setLatLng(at).setContent(text(name)).addTo(this.groups.course);
+    }
   }
 
   setRoute(stops: XY[], legs: { method: string; coordinates: [number, number][] | null }[], selected: number | null, onSelect?: (i: number) => void, onMove?: (i: number, p: XY) => void): void {

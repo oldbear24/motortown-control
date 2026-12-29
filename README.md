@@ -5,7 +5,7 @@ A companion for **Motor Town: Behind The Wheel** in two parts:
 - A **Windows app** that shows your speed, engine, coolant temperature, fuel, tyres and more, records your trips with every value of the game, follows tyre wear and draws a map
   of the roads you drive. It works offline and needs no account.
 - A **website** for you and your friends, on your own server. Create an organization, invite people and see each other live on the map.
-  Turn production chains into jobs, plan routes and compare your driving. It works on public multiplayer servers without any server access.
+  Turn production chains into jobs, find the way on a second screen, replay and compare drives, and race the clock. It works on public multiplayer servers without any server access.
 
 ![Shared live map](docs/images/map.png)
 
@@ -60,6 +60,8 @@ the app**; nothing is read from the game server, and everybody can hide their ow
 | **Company AI drivers: live position, status, fuel, income** | **No.** The game does not currently provide this through verified supported sources. You can manage AI vehicles and note what you see in the game |
 | Players outside your organization | No, by design |
 | Income of a trip | Entered by hand; the game reports no payment events |
+| What a delivery earned | Estimated from your balance if you share it; the game reports no payments |
+| Navigation with turns | Along known roads. One-way roads and bridges are only known if the world file has them |
 | Road distances | For roads that members have driven, or with road data you import; otherwise straight lines, labelled as such |
 | Map of the game world | Draws itself from the roads you drive. The game's own map is not included; you can import images or a [world file](docs/map-import.md#world-file) that you may use |
 

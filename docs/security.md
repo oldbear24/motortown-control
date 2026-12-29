@@ -25,6 +25,7 @@
 | Setup link | 100 random bits in the server's log, new at every start, valid until an administrator exists |
 | Update signing key | Ed25519; a secret of the GitHub repository that only the release workflow reads. The app contains the public key |
 | Discord login | Client secret in the environment and in PocketBase's database, and therefore in backups |
+| Web push | The server creates its identity at the first start and keeps it in the database. Addresses and keys of the devices cannot be read through the API |
 | Discord webhook | AES-256-GCM with `APP_ENCRYPTION_KEY`, bound to its organization; without a key it cannot be saved |
 
 Comparisons are constant-time. Secrets are not logged, and the agent requires HTTPS for every other computer, validates
@@ -34,7 +35,7 @@ certificates and follows no redirects.
 
 Strict request schemas and size limits, rate limits per address, user and agent, bounded queues, a content security policy
 that allows scripts only from the own origin, formula protection in CSV files, webhook destinations limited to Discord's
-hosts, and a read-only container without shell, capabilities or root.
+hosts and push services to those of the browser makers, and a read-only container without shell, capabilities or root.
 
 The administration UI at `/_/` can do everything. Limit it with `APP_SUPERUSER_IPS` or block the path in the reverse proxy,
 use a long password. The server never opens a browser. Whoever can read the log of a new server can create its administrator.
@@ -47,6 +48,11 @@ use a long password. The server never opens a browser. Whoever can read the log 
 - The app installs updates only with the project's signature ([ADR 0008](decisions/0008-automatic-updates.md)). The signing key is a secret of the repository.
 - Imported world files are checked strictly: sizes, image types, references and numbers. Their texts are shown as text only.
 - Jobs trust the telemetry, which a member can falsify on the own PC. They are a help for playing together, not a proof.
+- Notifications travel through the push service of the browser maker (Google, Mozilla, Apple or Microsoft). The text is encrypted for the device
+  (RFC 8291), but the service sees the address of the server and the time. The server calls only these services, whatever address a browser reports.
+  Signing out ends the notifications of that device.
+- Whoever sends the money balance shows it to the organization, and also what single deliveries paid. It is off by default.
+- Navigation sends the position of the vehicle to the own server even if it is hidden from other members. It is used for the answer and not stored.
 - Organizations can add images to their map. The project does not check whether they are allowed to use them.
 - PocketBase 0.40 contains `disintegration/imaging`, which can crash on crafted TIFF files; no fix exists. TIFF uploads are
   not accepted, and only administrators can upload images.

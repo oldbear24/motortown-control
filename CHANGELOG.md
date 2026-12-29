@@ -2,6 +2,22 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
+## 0.5.0 – not released yet
+
+- **Navigation** on the second screen and in the app's large gauges: the way to load and deliver your job, with the next turn, and to the nearest fuel station
+  or charger. It switches to fuel by itself when the fuel gets low. It uses the roads of the world file or the driven ones.
+- **Live map and convoy** on the second screen: who is ahead, who is behind and how far by road, and who falls behind.
+- **What transports earn:** by how much the balance rises while unloading, as an average for each transport, per tonne and per hour. The game reports no
+  payments, so this is an estimate, and it needs **Send my money balance too** in the app.
+- **What next?** suggests a job or cargo near you with the least empty driving, or with the most money.
+- **Replay** of every trip on the map, up to 60 times as fast, and a comparison of two drives on the same road: speed and lead over the distance.
+- **Challenges:** choose a start and a finish on the map. Every drive between them is timed by itself.
+- **Notifications on phones and in browsers**, also while the website is closed: jobs, friends who start to drive, beaten times and warnings. Off until you
+  turn them on in your profile, for every device separately. This needs HTTPS.
+- In the app, jobs are sorted by the distance from your vehicle.
+
+Update the server first; the app follows by itself.
+
 ## 0.4.0 – 2026-12-29
 
 - **The Windows app updates itself.** It takes new versions from the server it is connected to, or from GitHub without a connection. It installs them

@@ -72,8 +72,8 @@ describe("history", () => {
   it("shows everything at a chosen moment", () => {
     const moved = vi.fn();
     render(<History title="During the trip" points={points} vehicle={{ name: "Test Truck", key: "K" }} onMoment={moved} />);
-    fireEvent.change(screen.getByRole("slider"), { target: { value: "4" } });
-    expect(moved).toHaveBeenLastCalledWith({ x: 4, y: 0, z: 0 });
+    fireEvent.change(screen.getByRole("slider"), { target: { value: String(Date.parse(at(4))) } });
+    expect(moved).toHaveBeenLastCalledWith({ x: 4, y: 0 }, null);
     expect(screen.getByText("Test Truck")).toBeTruthy();
     expect(screen.getByText("Transmission").nextSibling?.textContent).toBe("Eighteen speed");
   });

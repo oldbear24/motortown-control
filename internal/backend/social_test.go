@@ -13,7 +13,6 @@ import (
 
 	"github.com/pocketbase/dbx"
 
-	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/testutil"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
@@ -196,7 +195,7 @@ func TestNavigationForWebsiteAndApp(t *testing.T) {
 
 func TestNotificationsOnPhones(t *testing.T) {
 	t.Parallel()
-	e := testutil.New(t, func(c *kit.Config) { c.EncryptionKey = []byte(strings.Repeat("k", 32)) })
+	e := testutil.New(t, nil)
 	type call struct{ path, encoding, authorization string }
 	calls := make(chan call, 100)
 	status := 201
@@ -212,7 +211,7 @@ func TestNotificationsOnPhones(t *testing.T) {
 	company := e.Company(owner, "Org", false)
 	e.Join(company, owner, petr, "viewer")
 	info := e.Must(200, "GET", api+"/push", petr.Token, nil)
-	if info.JSON["available"] != true || len(info.JSON["publicKey"].(string)) != 87 {
+	if len(info.JSON["publicKey"].(string)) != 87 {
 		t.Fatalf("%s", info.Raw)
 	}
 	e.Must(401, "GET", api+"/push", "", nil)

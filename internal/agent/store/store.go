@@ -29,7 +29,7 @@ import (
 const (
 	keepSamples = 30 * 24 * time.Hour // servers do not accept older drives by default
 	batchSize   = 150
-	tripVersion = 2 // increase it when trips keep more than before
+	tripVersion = 3 // increase it when trips keep more than before
 	schema      = `
 CREATE TABLE IF NOT EXISTS sessions (
 	id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, source TEXT NOT NULL, vehicle TEXT NOT NULL DEFAULT 'null',

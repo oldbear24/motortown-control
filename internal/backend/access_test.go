@@ -190,7 +190,7 @@ func TestSecretsAreNeverReadable(t *testing.T) {
 	e := testutil.New(t, nil)
 	owner := e.User("owner")
 	f := populate(e, owner, "Org")
-	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs", "driven_roads", "push_subscriptions"} {
+	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs", "driven_roads", "push_subscriptions", "server_keys"} {
 		if r := e.Call("GET", records(c), owner.Token, nil); r.Status != 403 {
 			t.Errorf("%s is readable by an owner: %d", c, r.Status)
 		}

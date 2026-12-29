@@ -5,10 +5,11 @@ import { useApp } from "../../app/context";
 import { Button, Dialog, Empty, Input, Loaded, Notice, Page, Panel, useFeedback } from "../../components/ui";
 import { call } from "../../lib/api";
 import { useCollection, useNow } from "../../lib/data";
-import { age, distance, parseTime } from "../../lib/format";
+import { age, distance, num, parseTime } from "../../lib/format";
 import type { Economy } from "../production/economy";
 import { useEconomy } from "../production/economy";
 import type { Order, Site } from "../../types";
+import { NextPanel } from "./NextPanel";
 import { jobText, progress } from "./jobs";
 
 export interface Way {
@@ -69,7 +70,7 @@ export default function JobsPage() {
         <p className="text-soft">
           {o.status !== "done" && wayText(ways.data?.[measured.indexOf(o)])}
           {o.status === "taken" && `, ${o.assignee === user.id ? "you" : memberName(o.assignee)}: ${progress(o).toLowerCase()}`}
-          {o.status === "done" && `${memberName(o.assignee)}, ${age((now - parseTime(o.doneAt)) / 1000)}${o.automatic ? ", detected automatically" : ""}`}
+          {o.status === "done" && `${memberName(o.assignee)}, ${age((now - parseTime(o.doneAt)) / 1000)}${o.automatic ? ", detected automatically" : ""}${o.earned ? `, balance +${num(o.earned)} ${company.currencyLabel}`.trimEnd() : ""}`}
         </p>
         {(o.chain || o.note) && <p className="text-sm text-soft">{[o.chain, o.note].filter(Boolean).join(". ")}</p>}
       </div>
@@ -90,6 +91,7 @@ export default function JobsPage() {
   return (
     <Page title="Jobs" intro="Take a job, drive it, and it completes itself when your cargo is unloaded at the destination." actions={can.plan && <Button tone="primary" onClick={() => setAdding(true)}>Add job</Button>}>
       {!membership.shareLocation && <Notice tone="info">You hide your position, so your deliveries are not detected. Mark your jobs as done yourself.</Notice>}
+      {orders.data && <NextPanel open={open} />}
       <Loaded query={orders}>
         {() =>
           !list.length ? (

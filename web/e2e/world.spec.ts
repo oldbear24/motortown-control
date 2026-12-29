@@ -91,6 +91,9 @@ test("a chain becomes jobs, and a member takes one", async () => {
   await dialog.getByLabel("Deliver to").fill("Steel Mill");
   await dialog.getByRole("button", { name: "Add job" }).click();
   await expect(open.getByText("Coal, Coal Pit to Steel Mill", { exact: true })).toBeVisible();
+  const next = page.locator("section", { has: page.getByRole("heading", { name: "What next?" }) });
+  await expect(next.getByLabel("Start from")).toHaveValue("Newport");
+  await expect(next.getByRole("listitem").first()).toContainText(/empty, then .* with cargo/);
 });
 
 // The game gives the vehicles of players negative IDs, which are not unique.
@@ -121,6 +124,18 @@ test("a vehicle is linked once and stays linked", async () => {
   await expect(page.getByText("Coolant")).toBeVisible();
   await expect(page.getByRole("navigation")).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  const sign = page.getByRole("status", { name: "Navigation" });
+  await expect(sign).toContainText("Load at North Mine"); // the test world has no roads there
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(page.locator(".vehicle-marker", { hasText: "You" })).toBeVisible();
+  await expect(page.locator("img.world-image")).toHaveCount(2);
+  await page.getByRole("button", { name: "Nearest fuel" }).click();
+  await expect(sign).toContainText("Refuel at Harbour fuel");
+  await page.getByRole("button", { name: "Back to the job" }).click();
+  await expect(sign).toContainText("North Mine");
+  await page.getByRole("button", { name: "Convoy" }).click();
+  await expect(page.getByText("Nobody else is driving with a visible position.")).toBeVisible();
+  await page.getByRole("button", { name: "Values" }).click();
   await page.getByRole("button", { name: "Close" }).click();
   await page.setViewportSize({ width: 1360, height: 860 });
 
@@ -139,6 +154,39 @@ test("a vehicle is linked once and stays linked", async () => {
   await expect(page.getByRole("heading", { name: "My Semi" })).toBeVisible();
 });
 
+test("a challenge takes the times of earlier drives", async () => {
+  await page.goto("/challenges");
+  await expect(page.getByText("No challenges yet")).toBeVisible();
+  await page.getByRole("button", { name: "New challenge" }).click();
+  const map = page.getByRole("application");
+  await expect(page.getByText("Click the start on the map.")).toBeVisible();
+  await map.click({ position: { x: 200, y: 200 } });
+  await expect(page.getByText("Click the finish on the map.")).toBeVisible();
+  await map.click({ position: { x: 420, y: 260 } });
+  await page.getByLabel("Name").fill("Coast road");
+  await page.getByRole("button", { name: "Create challenge" }).click();
+  await expect(page.getByRole("heading", { name: "Best times: Coast road" })).toBeVisible();
+
+  // A second one on the road that was driven before.
+  const make = () => page.evaluate(async () => {
+    const { token } = JSON.parse(localStorage.getItem("pocketbase_auth") ?? "{}") as { token: string };
+    const ask = async (method: string, path: string, body?: unknown) => (await fetch(path, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).json();
+    const company = ((await ask("GET", "/api/collections/companies/records")) as { items: { id: string }[] }).items[0]?.id;
+    const trips = (await ask("GET", "/api/collections/trips/records?sort=-startedAt")) as { items: { id: string }[] };
+    const { points } = (await ask("GET", `/api/fleet/v1/trips/${trips.items[0]?.id}/track`)) as { points: { position: { x: number; y: number } }[] };
+    const places = points.map((p) => ({ x: p.position.x, y: p.position.y }));
+    const start = places[1];
+    if (!start) return "";
+    const far = (p: { x: number; y: number }) => Math.hypot(p.x - start.x, p.y - start.y);
+    const end = places.slice(0, -1).reduce((a, b) => (far(b) > far(a) ? b : a), start);
+    if (far(end) < 300) return ""; // the vehicle is still on its way
+    return JSON.stringify(await ask("POST", "/api/fleet/v1/challenges", { company, name: "Town sprint", start, end }));
+  });
+  await expect.poll(make, { timeout: 60_000, intervals: [2000] }).toContain('"id"');
+  await page.getByRole("button", { name: "Town sprint" }).click();
+  await expect(page.getByRole("table", { name: "Best times" }).getByRole("row", { name: /Olga Owner \(you\)/ })).toContainText(/0:\d\d\.\d\d/, { timeout: 45_000 });
+});
+
 test("tyre wear and everything else can be looked up later", async () => {
   await page.goto("/trips");
   const trip = page.getByRole("row", { name: /My Semi/ }).last();
@@ -151,8 +199,15 @@ test("tyre wear and everything else can be looked up later", async () => {
   await rear.getByRole("button", { name: "Show table" }).click();
   await expect(rear.getByRole("row").nth(1)).toContainText("6.0");
   for (const subject of ["Driving", "Engine and fuel", "Load and route", "Movement", "Lights and signals", "Surroundings"]) await expect(page.getByRole("button", { name: subject, exact: true })).toBeVisible();
-  await page.getByRole("slider").fill("0");
+  const slider = page.getByRole("slider", { name: /^Time/ });
+  await slider.fill((await slider.getAttribute("min")) ?? "");
   await expect(page.getByRole("row", { name: /Rear axle, left/ })).toContainText("Asphalt");
+  const begin = await page.getByText(/^Time: /).innerText();
+  await page.getByRole("button", { name: "Play" }).click();
+  await expect(page.getByText(begin, { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.getByLabel("Other drive").selectOption({ index: 1 });
+  await expect(page.getByText(/of the same road|no road of at least/)).toBeVisible();
   await expect(page.getByText("Fuel for 100 tonne-km")).toBeVisible();
   await page.goto("/jobs");
   await page.getByRole("button", { name: "Mark as done" }).click();

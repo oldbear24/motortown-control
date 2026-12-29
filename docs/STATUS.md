@@ -20,6 +20,7 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 | Date | Change | Effect |
 |---|---|---|
 | 2026-12-29 | Jobs, warnings, driven distances, second screen, ranking, points of interest | Loading and unloading are derived from the weight; thresholds of our own are named in the code and the manual |
+| 2026-12-29 | Navigation, earnings, suggestions, replay, convoy, challenges, notifications on phones | Payments are derived from the balance ([ADR 0011](decisions/0011-navigation-earnings-challenges-push.md)) |
 | 2026-12-29 | Vehicle IDs were misunderstood | A positive ID is a number in the list of one owner; links now belong to a driver (ADR 0010) |
 | 2026-12-29 | World files may contain a road network | Routes, chains and jobs use it. One-way roads and heights are unknown unless the file has them |
 | 2026-12-29 | The app updates itself | Signed updates from the own server or GitHub ([ADR 0008](decisions/0008-automatic-updates.md)) |
@@ -70,7 +71,11 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Linking by number: two vehicles of one model, another driver, links of version 0.3.0 | Pass on the server |
 | Linking a vehicle with a negative ID, restart, next drive | Pass in the browser and on the server |
 | Jobs: loading, unloading, coupling a trailer, lost cargo, two deliveries, hidden position, foreign organizations | Pass with simulated weights. **Not yet seen with real cargo:** the recording had an empty trailer |
-| Browser tests: 28, for the website, sign-in, maps, production, linking, history and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
+| Navigation on a real map with the recorded drive | The way follows the road and names the next turn and the nearest fuel station. **Not yet driven in the game** |
+| Earnings: payment, toll on the way, hidden balance | Pass with simulated balances. In the recording, the balance changed once, by a toll. **A real payment has not been seen yet** |
+| Challenges: speeds up to 288 km/h, laps, shortcuts, autopilot, pause, respawn, holes | Pass |
+| Notifications: encryption against the example of RFC 8291, unknown services, ended subscriptions, shared devices | Pass. The worker shows a message in Chrome in CI. **Not yet sent to a real phone** |
+| Browser tests: 31, for the website, sign-in, maps, production, linking, history and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |
@@ -83,14 +88,17 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 
 ## Requests to the project owner
 
-1. **Was the recording made on a public multiplayer server?** If not, please make another one there. Also useful: refuelling, a loaded
+1. **Deliver one real load** with version 0.5.0, a job taken and **Send my money balance too** turned on (restart the app after that). It shows whether jobs
+   complete themselves and payments are recognized.
+2. **Turn on notifications** on your phone (My profile) and press **Send a test**.
+3. **Was the recording made on a public multiplayer server?** If not, please make another one there. Also useful: refuelling, a loaded
    trailer, and leaving and entering a vehicle, with the speed, fuel and coolant temperature that the game shows at one moment.
-2. **Look at the vehicle ID** under Driving → All values for: a truck from your garage, the same truck after storing it and after restarting the game, and a
+4. **Look at the vehicle ID** under Driving → All values for: a truck from your garage, the same truck after storing it and after restarting the game, and a
    rented one. That confirms or corrects [the meaning of the ID](telemetry-protocol.md#vehicle-id).
-3. **Try the app** on your PC, including the menu of the icon next to the clock.
-4. **Create the Discord application** ([steps](deployment.md#discord)) and try to sign in.
-5. Optional: the current dedicated server ReadMe if you run a server.
-6. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
+5. **Try the app** on your PC, including the menu of the icon next to the clock.
+6. **Create the Discord application** ([steps](deployment.md#discord)) and try to sign in.
+7. Optional: the current dedicated server ReadMe if you run a server.
+8. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
 
 ## Deviations from the plan
 

@@ -96,6 +96,19 @@ test("the friend's vehicle appears on her open map", async () => {
   await expect(olga.getByRole("region", { name: "Drivers" }).getByText("Tipper 2")).toBeVisible();
 });
 
+test("the second screen shows the convoy and the way to fuel", async () => {
+  await olga.goto("/cockpit");
+  await olga.getByRole("button", { name: "Convoy" }).click();
+  await expect(olga.getByRole("listitem").filter({ hasText: "Petr Friend" })).toContainText(/km\/h.*(ahead|behind|Here)/s);
+  await olga.getByRole("button", { name: "Map", exact: true }).click();
+  await expect(olga.locator(".vehicle-marker", { hasText: "Petr Friend" })).toBeAttached();
+  await olga.getByRole("button", { name: "Nearest fuel" }).click();
+  await expect(olga.getByRole("status", { name: "Navigation" })).toContainText(/Refuel at|No fuel station is known/);
+  await olga.getByRole("button", { name: "Values" }).click();
+  await olga.getByRole("button", { name: "Close" }).click();
+  await olga.goto("/map");
+});
+
 test("hiding the location removes the friend from her map at once", async () => {
   await petr.goto("/organization");
   await petr.getByLabel("Show my position on the shared map").uncheck();
@@ -171,7 +184,7 @@ test("a stopped agent becomes a last known position, a revoked one disappears", 
 
 test("every page works on a phone", async () => {
   await olga.setViewportSize({ width: 390, height: 800 });
-  for (const path of ["/", "/map", "/driving", "/fleet", "/routes", "/routes/new", "/trips", "/analytics", "/agents", "/organization"]) {
+  for (const path of ["/cockpit", "/", "/map", "/driving", "/fleet", "/routes", "/routes/new", "/trips", "/analytics", "/agents", "/organization", "/jobs", "/ranking", "/challenges", "/profile"]) {
     await olga.goto(path);
     await expect(olga.locator("h1").first()).toBeAttached();
     const overflow = await olga.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);

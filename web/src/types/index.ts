@@ -393,6 +393,9 @@ export interface TripStats {
   tonneKm: number | null;
   zeroTo100S: number | null;
   brake100M: number | null;
+  /** Sums of the steps of the balance. Absent in trips from before version 0.5. */
+  earned?: number | null;
+  spent?: number | null;
 }
 export interface Warning {
   kind: string;
@@ -424,6 +427,8 @@ export interface Order extends Base {
   deliveredKg: number;
   deliveries: number;
   automatic: boolean;
+  /** By how much the balance of the driver rose at the deliveries. */
+  earned: number | null;
 }
 /** Cargo that was loaded (positive) or unloaded (negative). */
 export interface Handling extends Base {
@@ -435,6 +440,19 @@ export interface Handling extends Base {
   siteName: string;
   open: boolean;
   order: string;
+  /** By how much the balance rose while unloading. */
+  paid: number | null;
+}
+/** A time challenge: from the start, past the point in between if there is one, to the finish. */
+export interface Challenge extends Base {
+  name: string;
+  startX: number;
+  startY: number;
+  endX: number;
+  endY: number;
+  via: { x: number; y: number } | null;
+  radiusM: number;
+  createdBy: string;
 }
 export interface Rank {
   driver: string;

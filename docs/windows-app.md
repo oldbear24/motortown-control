@@ -41,8 +41,17 @@ destination. It plays a tone, so you notice it in the game; turn it off under **
 temperature, but not its level.
 
 **Jobs** lists the transports of your organization. Take one and drive: it completes itself when your cargo was loaded near the start and unloaded near the
-destination, and you drive away. This needs your shared position. **Driving → Large gauges** fills a second monitor; on a phone or tablet, open
-**Driving → Second screen** on the website.
+destination, and you drive away. This needs your shared position. The nearest jobs come first.
+
+**Driving → Large gauges** fills a second monitor; on a phone or tablet, open **Driving → Second screen** on the website. Both show:
+
+- the way to your job, with the next turn. The way to the nearest fuel station appears by itself when the fuel gets low, or with **Nearest fuel**;
+- a map that follows you, and the **convoy**: how far the other members are ahead of you or behind you.
+
+This needs a connection and known roads: from a world file, or driven before. Elsewhere, an arrow points straight to the place. One-way roads and bridges
+are only known if the world file has them.
+
+**Trips** can be played back on the map and compared with another drive on the same road.
 
 ## Updates
 

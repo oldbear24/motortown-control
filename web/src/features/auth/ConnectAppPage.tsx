@@ -1,7 +1,8 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button, Input, Notice, Select } from "../../components/ui";
-import { call, errorText, pb } from "../../lib/api";
+import { call, errorText } from "../../lib/api";
+import { signOut } from "../../lib/signout";
 import type { Company } from "../../types";
 import { Frame } from "./Frame";
 
@@ -61,7 +62,7 @@ export function ConnectAppPage({ user, companies }: { user: { name: string }; co
         <Button tone="primary" type="submit" busy={busy}>Connect this PC</Button>
         <div className="flex justify-between">
           <Button tone="quiet" onClick={() => window.location.assign(refuse)}>Do not connect</Button>
-          <Button tone="quiet" onClick={() => pb.authStore.clear()}>Use another account</Button>
+          <Button tone="quiet" onClick={() => void signOut()}>Use another account</Button>
         </div>
         <p className="text-sm text-soft">Only continue if you have just started this in the app.</p>
       </form>

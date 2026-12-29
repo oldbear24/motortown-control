@@ -5,6 +5,7 @@ import { Button, Input, Loaded, Notice, Page, Panel, Status, useFeedback } from 
 import { pb } from "../../lib/api";
 import { DiscordButton } from "../auth/DiscordButton";
 import { useServerConfig } from "../auth/LoginPage";
+import { PushPanel } from "./PushPanel";
 
 export default function ProfilePage() {
   const { user } = useApp();
@@ -63,6 +64,7 @@ export default function ProfilePage() {
           </Loaded>
         </Panel>
       )}
+      <PushPanel />
       <Panel title="Password">
         <form className="grid gap-4 sm:grid-cols-3" onSubmit={(e) => { e.preventDefault(); void savePassword(); }}>
           <Input label="Current password" type="password" autoComplete="current-password" required value={p.old} onChange={(e) => setP({ ...p, old: e.target.value })} />

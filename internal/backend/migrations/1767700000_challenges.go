@@ -35,6 +35,11 @@ func init() {
 			c.AddIndex("idx_push_endpoint", true, "endpoint", "")
 			c.AddIndex("idx_push_user", false, "user", "")
 		})
+		// Secrets that the server creates for itself, by their purpose.
+		s.create("server_keys", func(c *core.Collection) {
+			c.Fields.Add(text("purpose", 40, true), hidden(text("secret", 100, true)))
+			c.AddIndex("idx_server_keys_purpose", true, "purpose", "")
+		})
 		if s.err != nil {
 			return s.err
 		}
@@ -68,7 +73,7 @@ func init() {
 				return err
 			}
 		}
-		for _, name := range []string{"push_subscriptions", "challenge_runs", "challenges"} {
+		for _, name := range []string{"server_keys", "push_subscriptions", "challenge_runs", "challenges"} {
 			c, err := app.FindCollectionByNameOrId(name)
 			if err != nil {
 				return err

@@ -1,4 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { vehicleNumber } from "../lib/vehicle";
 import type { MapPlace, Order, Rank } from "../types";
@@ -68,10 +70,13 @@ describe("trip values", () => {
   });
 });
 
+const show = (ui: ReactNode) => render(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+
 describe("second screen", () => {
   it("shows warnings and marks what is wrong", () => {
     const close = vi.fn();
-    render(<Cockpit m={{ speedKmh: 97, speedLimitKmh: 80, gear: -1, coolantTempC: 104, fuelPercent: 40, rpm: 1000, maxRpm: 2000, wheels: [{ f: 1, r: -1, tire: 80, brake: 1, damage: 0.72 }, { f: 1, r: 1, tire: 82, brake: 1, damage: 0.1 }] }} rangeM={123_000} warnings={[{ kind: "coolant_high", severity: "warning", message: "The coolant is getting hot: 104 °C." }]} status="Live" onClose={close} />);
+    localStorage.clear();
+    show(<Cockpit me={null} mates={[]} onMap={() => undefined} m={{ speedKmh: 97, speedLimitKmh: 80, gear: -1, coolantTempC: 104, fuelPercent: 40, rpm: 1000, maxRpm: 2000, wheels: [{ f: 1, r: -1, tire: 80, brake: 1, damage: 0.72 }, { f: 1, r: 1, tire: 82, brake: 1, damage: 0.1 }] }} rangeM={123_000} warnings={[{ kind: "coolant_high", severity: "warning", message: "The coolant is getting hot: 104 °C." }]} status="Live" onClose={close} />);
     expect(screen.getByRole("alert").textContent).toContain("getting hot");
     expect(screen.getByText("R")).toBeTruthy();
     expect(screen.getByText("lasts about 123.0 km")).toBeTruthy();
@@ -80,7 +85,7 @@ describe("second screen", () => {
     expect(close).toHaveBeenCalled();
   });
   it("works without any data", () => {
-    render(<Cockpit m={{}} rangeM={null} warnings={null} status="No driving data yet" onClose={() => undefined} />);
+    show(<Cockpit me={null} mates={[]} onMap={() => undefined} m={{}} rangeM={null} warnings={null} status="No driving data yet" onClose={() => undefined} />);
     expect(screen.getByText("No driving data yet")).toBeTruthy();
     expect(render(<Warnings list={[]} />).container.innerHTML).toBe("");
   });
