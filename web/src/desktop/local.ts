@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { HistoryPoint } from "../features/driving/Dashboard";
-import type { LiveState, Metrics, Position, TrackPoint, Trip, VehicleRef } from "../types";
+import type { MapImage } from "../features/map/worldMap";
+import type { Affine, LiveState, Metrics, Position, TrackPoint, Trip, VehicleRef } from "../types";
 
 /** Talks to the program behind the window. */
 export async function local<T = void>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
@@ -36,7 +36,7 @@ export interface AppState {
   settings: { port: string; shareMoney: boolean; autostart: boolean; autostartAvailable: boolean };
 }
 export type LiveSample = Metrics & { vehicleRef: VehicleRef | null; position: Position | null; capturedAt: string };
-export type LocalTrip = Pick<Trip, "id" | "startedAt" | "endedAt" | "durationS" | "movingS" | "distanceM" | "distanceMethod" | "maxSpeedKmh" | "avgMovingSpeedKmh" | "fuelUsedL" | "energyUsedKwh" | "vehicleRef" | "quality"> & { active: boolean; synced: boolean };
+export type LocalTrip = Pick<Trip, "id" | "startedAt" | "endedAt" | "durationS" | "movingS" | "distanceM" | "distanceMethod" | "maxSpeedKmh" | "avgMovingSpeedKmh" | "fuelUsedL" | "energyUsedKwh" | "vehicleRef" | "quality" | "condition"> & { active: boolean; synced: boolean };
 export interface TeamMember {
   id: string;
   name: string;
@@ -56,10 +56,19 @@ export interface Team {
 
 export const useAppState = () => useQuery({ queryKey: ["state"], refetchInterval: 1000, queryFn: () => local<AppState>("GET", "/state") });
 export const useLive = () => useQuery({ queryKey: ["live"], refetchInterval: 200, structuralSharing: false, queryFn: () => local<{ sample: LiveSample | null; ageMs: number }>("GET", "/live") });
-export const useHistory = () => useQuery({ queryKey: ["history"], refetchInterval: 5000, queryFn: () => local<{ points: HistoryPoint[] }>("GET", "/history?minutes=10") });
+export const useHistory = () => useQuery({ queryKey: ["history"], refetchInterval: 5000, queryFn: async () => (await local<{ points: { at: string; sample: LiveSample }[] }>("GET", "/history?minutes=10")).points.map((p) => ({ at: p.at, metrics: p.sample, position: p.sample.position, break: false })) });
 export const useTrips = () => useQuery({ queryKey: ["trips"], refetchInterval: 5000, queryFn: () => local<LocalTrip[]>("GET", "/trips") });
 export const useTrack = (id: string, version: string) => useQuery({ queryKey: ["track", id, version], placeholderData: (old) => old, queryFn: () => local<TrackPoint[]>("GET", `/trips/${encodeURIComponent(id)}/track`) });
 export const useTeam = (connected: boolean) => useQuery({ queryKey: ["team"], enabled: connected, refetchInterval: 2000, retry: false, queryFn: () => local<Team | null>("GET", "/team") });
+
+/** The organization's map images. The app keeps a copy, so they are there without a connection too. */
+export function useMaps() {
+  return useQuery({
+    queryKey: ["maps"],
+    refetchInterval: 15_000,
+    queryFn: async () => (await local<{ id: string; file: string; width: number; height: number; transform: Affine; attribution: string }[]>("GET", "/maps")).map((m): MapImage => ({ url: `/local/maps/${m.id}?${m.file}`, width: m.width, height: m.height, transform: m.transform, attribution: m.attribution })),
+  });
+}
 
 interface Roads {
   cursor: number;

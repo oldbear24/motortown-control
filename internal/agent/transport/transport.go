@@ -11,12 +11,14 @@ import (
 	"io"
 	"math/rand/v2"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/oldbear24/motortown-control/internal/agent/config"
+	"github.com/oldbear24/motortown-control/internal/agent/maps"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
 
@@ -115,6 +117,12 @@ func (c *Client) do(ctx context.Context, method, path string, auth bool, body io
 		return &Error{Kind: Transient, Message: "the server cannot be reached"}
 	}
 	defer res.Body.Close()
+	if w, ok := out.(io.Writer); ok && res.StatusCode == http.StatusOK { // a file
+		if n, err := io.Copy(w, io.LimitReader(res.Body, maxFile+1)); err != nil || n > maxFile {
+			return &Error{Kind: Transient, Message: "the file could not be loaded"}
+		}
+		return nil
+	}
 	answer, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
 	if err != nil {
 		return &Error{Kind: Transient, Message: "the connection was interrupted"}
@@ -193,6 +201,22 @@ func (c *Client) Team(ctx context.Context) (out json.RawMessage, err error) {
 // Driven returns a page of the organization's driven roads.
 func (c *Client) Driven(ctx context.Context, after int64) (out json.RawMessage, err error) {
 	return out, c.get(ctx, "/agents/driven?after="+strconv.FormatInt(after, 10), true, &out)
+}
+
+const maxFile = 41 << 20
+
+// Maps lists the organization's map images.
+func (c *Client) Maps(ctx context.Context) ([]maps.Map, error) {
+	var out struct {
+		Maps []maps.Map `json:"maps"`
+	}
+	err := c.get(ctx, "/agents/maps", true, &out)
+	return out.Maps, err
+}
+
+// MapFile writes a map image to w.
+func (c *Client) MapFile(ctx context.Context, id string, w io.Writer) error {
+	return c.get(ctx, "/agents/maps/"+url.PathEscape(id), true, w)
 }
 
 // Unpair revokes the agent's own credential.

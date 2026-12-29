@@ -10,10 +10,10 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 |---|---|---|
 | 0 – Feasibility | 🟡 | Real drive recorded and verified ✅; public multiplayer to be confirmed (request 1) |
 | 1 – Vertical slice | ✅ | The recorded drive was replayed through the real agent and server |
-| 2 – Map, fleet, routes | ✅ | Orientation of the in-game map (request 2) |
+| 2 – Map, fleet, routes | ✅ | |
 | 3 – Trips, analytics | ✅ | |
 | 4 – Multiplayer | 🟡 | Shared map ✅; public multiplayer run open; live AI data ⛔; dedicated server connector ⬜ |
-| 5 – Release | 🟡 | Version 0.2.0: image published, release is a draft; test on a clean Windows PC, Coolify run, one-hour load test |
+| 5 – Release | 🟡 | Version 0.2.0: image published, release is a draft; 0.3.0 is ready but not published; test on a clean Windows PC, Coolify run, one-hour load test |
 
 ## Requirement changes since the specification
 
@@ -25,6 +25,10 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 | 2026-12-28 | The admin page must not open at startup | PocketBase's installer is disabled and tested |
 | 2026-12-28 | The map was empty | It opened at the origin of the game world. It now opens at the vehicles and draws driven roads |
 | 2026-12-28 | Windows app instead of the agent, more telemetry, offline and without registration | [ADR 0005](decisions/0005-windows-app.md) |
+| 2026-12-29 | Everything the game sends is recorded and shown, with history of tyre wear | All values in tracks, condition per trip ([ADR 0007](decisions/0007-everything-is-kept.md)) |
+| 2026-12-29 | The real map, for private use | World files. The file itself is not part of the repository. This replaces the rule of the plan not to use the game's map, for the owner's own server only |
+| 2026-12-29 | Cargo routes and production chains | Page **Production**, cargo at route stops |
+| 2026-12-29 | "Link vehicle does not work" | Links are remembered per driver and model |
 | 2026-12-28 | Discord login; administrators create their profile on the normal login page | [ADR 0006](decisions/0006-signing-in.md) |
 
 ## Telemetry fields
@@ -36,7 +40,7 @@ fields were seen and which were not is listed in [telemetry-protocol.md](telemet
 
 | Kind | Fields |
 |---|---|
-| Documented and implemented | Position, direction, speed, RPM, gear, inputs, fuel or battery, coolant temperature, overheating, engine damage, odometer, weights, trailers, speed limit, route distance, autopilot, vehicle key and name, money (opt-in), engine output, tyres, brakes, weather, race times |
+| Documented and implemented | All values of protocol 1.2, except the three named in telemetry-protocol.md. Money only if the driver allows it |
 | Estimated, labelled as such | Distance from speed when no position exists; route times and income from the user's assumptions |
 | Not in the protocol | Server, player, ownership, payment events, map name, other players, company AI vehicles |
 
@@ -45,7 +49,7 @@ fields were seen and which were not is listed in [telemetry-protocol.md](telemet
 Neither the native protocol nor the documented dedicated server API contains them ([matrix](multiplayer-capabilities.md)). Live
 AI markers and status badges therefore do not exist. AI vehicles are fleet entries with notes that carry an author and a time.
 
-## Test evidence (2026-12-28)
+## Test evidence (2026-12-29)
 
 | Check | Result |
 |---|---|
@@ -56,11 +60,14 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Isolation of organizations: REST, custom routes, realtime, relations, all roles | Pass |
 | Pairing: expired, replayed, concurrent, guessed codes; revocation, rotation | Pass |
 | Outage, PC shutdown during it, replay without gaps or duplicates | Pass; the outage lasted seconds, not the 30 minutes of the test matrix |
-| Browser tests: 23, for the website, sign-in, maps and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
+| Every value that the app can send is stored in the history and shown on the pages | Pass: compared field by field |
+| A published map against the recorded drive | The drive lies on the road, in the right lane |
+| Linking a vehicle with a negative ID, restart, next drive | Pass in the browser and on the server |
+| Browser tests: 27, for the website, sign-in, maps, production, linking, history and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |
-| Upgrade from 0.1.0 with data, using the published images | Pass in CI |
+| Upgrade from 0.1.0 to 0.2.0 (published images) and from 0.2.0 to the current version, with data | In CI with every change of `main` |
 | Sign-in with Discord | Pass against a simulated Discord. Not tried with a real Discord application |
 | Backup and restore | Pass as an automated test |
 | Load: 10 PCs, 20 dashboards | Pass for 40 s; numbers in [architecture.md](architecture.md) |
@@ -70,11 +77,10 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 
 1. **Was the recording made on a public multiplayer server?** If not, please make another one there. Also useful: refuelling, a loaded
    trailer, and leaving and entering a vehicle, with the speed, fuel and coolant temperature that the game shows at one moment.
-2. **Compare the map direction:** drive towards north on the in-game map and note where the arrow points on our map.
-3. **Try the app** on your PC, including the menu of the icon next to the clock.
-4. **Create the Discord application** ([steps](deployment.md#discord)) and try to sign in.
-5. Optional: a map image that you may use, and the current dedicated server ReadMe if you run a server.
-6. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
+2. **Try the app** on your PC, including the menu of the icon next to the clock.
+3. **Create the Discord application** ([steps](deployment.md#discord)) and try to sign in.
+4. Optional: the current dedicated server ReadMe if you run a server.
+5. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
 
 ## Deviations from the plan
 

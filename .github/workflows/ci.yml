@@ -76,7 +76,7 @@ jobs:
       - run: go test -count=1 ./internal/agent/... ./internal/shared/...
       - name: Build
         shell: pwsh
-        run: ./scripts/build-app.ps1 -Version "0.2.0-ci.${{ github.run_number }}"
+        run: ./scripts/build-app.ps1 -Version "0.3.0-ci.${{ github.run_number }}"
       - name: Whole path with the command line
         shell: pwsh
         run: ./scripts/smoke-test.ps1
@@ -137,6 +137,10 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/docker-smoke.sh
+      - name: Upgrade the published version with data to this one
+        run: |
+          docker build --quiet --file deploy/Dockerfile --build-arg VERSION=0.3.0-ci --tag ghcr.io/oldbear24/motortown-control:0.3.0-ci .
+          python3 scripts/upgrade-test.py 0.2.0 0.3.0-ci
 
   readme:
     name: README quick start
@@ -174,4 +178,4 @@ jobs:
           curl -fsS --retry 10 --retry-all-errors --retry-delay 1 http://localhost:18080/api/fleet/v1/config | grep -q '"allowRegistration":true'
           curl -fsSI http://localhost:18080/ | grep -i '^strict-transport-security'
       - name: Upgrade from 0.1.0 with data
-        run: python3 scripts/upgrade-test.py 0.2.0 # published images
+        run: python3 scripts/upgrade-test.py 0.1.0 0.2.0 # published images

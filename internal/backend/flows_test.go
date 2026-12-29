@@ -1,7 +1,12 @@
 package backend_test
 
 import (
+	"encoding/json"
+	"math"
 	"net/url"
+	"os"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -15,6 +20,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/integrations"
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/testutil"
+	"github.com/oldbear24/motortown-control/internal/shared/drive"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
 
@@ -330,14 +336,22 @@ func TestLocationSharingOff(t *testing.T) {
 	if position() != "null" {
 		t.Fatalf("the current position was not removed: %q", position())
 	}
-	r := e.Must(200, "POST", api+"/agents/telemetry", agent.Token, testutil.Batch("session-0002", 2, 1, 60, time.Now(), protocol.SourceNativeUDP))
+	hidden := testutil.Batch("session-0002", 2, 1, 60, time.Now(), protocol.SourceNativeUDP)
+	hidden.SchemaVersion = protocol.SchemaVersion
+	for i := range hidden.Samples {
+		hidden.Samples[i].HeadingDeg, hidden.Samples[i].Motion = protocol.Ptr(90.0), &protocol.Motion{ForwardMs: 20, YawDegS: 3}
+	}
+	r := e.Must(200, "POST", api+"/agents/telemetry", agent.Token, hidden)
 	if r.JSON["positionWithheld"] != true || position() != "null" {
 		t.Fatalf("%s %q", r.Raw, position())
 	}
 	e.Jobs.Rollup(time.Now())
 	var leaked int
 	err := e.App.DB().NewQuery(`SELECT (SELECT COUNT(*) FROM telemetry_samples t JOIN sessions s ON s.id = t.session WHERE s.ordinal = 2 AND json_extract(t.data, '$.position') IS NOT NULL)
-		+ (SELECT COUNT(*) FROM trip_breadcrumbs WHERE position != 'null')`).Row(&leaked)
+		+ (SELECT COUNT(*) FROM trip_breadcrumbs WHERE position != 'null')
+		+ (SELECT COUNT(*) FROM telemetry_samples WHERE data LIKE '%"motion":{%' OR data LIKE '%"headingDeg":9%')
+		+ (SELECT COUNT(*) FROM trip_breadcrumbs WHERE metrics LIKE '%motion%' OR metrics LIKE '%headingDeg%')
+		+ (SELECT COUNT(*) FROM live_vehicle_states WHERE metrics LIKE '%"motion":{%')`).Row(&leaked)
 	if err != nil || leaked != 0 {
 		t.Fatalf("%d stored positions, %v", leaked, err)
 	}
@@ -427,6 +441,66 @@ func TestTripLifecycleAndPurge(t *testing.T) {
 	}
 }
 
+// Tyre wear and everything else can be looked up after the detailed samples are gone.
+func TestHistoryKeepsEveryValue(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner := e.User("owner")
+	company := e.Company(owner, "Org", false)
+	agent := e.Pair(company, owner)
+	now := time.Now().UTC()
+	raw, err := os.ReadFile("../../web/src/testdata/samples.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var complete []protocol.Sample
+	if err := json.Unmarshal(raw, &complete); err != nil {
+		t.Fatal(err)
+	}
+	b := testutil.Batch("session-0001", 1, 1, 101, now, protocol.SourceNativeUDP)
+	b.SchemaVersion, b.SessionEnded = protocol.SchemaVersion, true
+	for i := range b.Samples {
+		s := complete[0]
+		s.Sequence, s.CapturedAt, s.Position, s.Paused, s.SpeedKmh = b.Samples[i].Sequence, b.Samples[i].CapturedAt, b.Samples[i].Position, protocol.Ptr(false), protocol.Ptr(72.0)
+		s.Wheels = append([]protocol.Wheel(nil), s.Wheels...)
+		s.Wheels[2].Damage = 0.2 + 0.001*float64(i)
+		b.Samples[i] = s
+	}
+	if r := e.Must(200, "POST", api+"/agents/telemetry", agent.Token, b); r.JSON["accepted"] != 101.0 {
+		t.Fatalf("%s", r.Raw)
+	}
+	e.Jobs.Rollup(now)
+	if err := e.Jobs.Purge(now.Add(25 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	trips, err := e.App.FindAllRecords("trips")
+	if err != nil || len(trips) != 1 {
+		t.Fatalf("%d trips, %v", len(trips), err)
+	}
+	var c drive.Condition
+	if err := trips[0].UnmarshalJSONField("condition", &c); err != nil || len(c.Wheels) != 4 || c.Wheels[2].Start != 0.2 || math.Abs(c.Wheels[2].End-0.3) > 1e-9 || *c.MaxBrakeC != 210 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	track := e.Must(200, "GET", api+"/trips/"+trips[0].Id+"/track", owner.Token, nil)
+	points := track.JSON["points"].([]any)
+	got := points[len(points)-1].(map[string]any)["metrics"].(map[string]any)
+	var want map[string]any
+	last, _ := json.Marshal(b.Samples[100])
+	_ = json.Unmarshal(last, &want)
+	for k, v := range want {
+		if v == nil || slices.Contains([]string{"sequence", "capturedAt", "source", "protocolVersion", "vehicleRef", "position", "isDriving"}, k) {
+			delete(want, k) // unknown values are left out
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the history differs from the sample:\n%v\n%v", got, want)
+	}
+	span := "?company=" + company + "&from=" + now.Add(-time.Hour).Format(time.RFC3339) + "&to=" + now.Add(time.Hour).Format(time.RFC3339)
+	if csv := e.Must(200, "GET", api+"/trips/export"+span, owner.Token, nil); !strings.Contains(csv.Raw, ",20,30,4,4,91.3,81,210") {
+		t.Fatalf("%s", csv.Raw)
+	}
+}
+
 func TestDeletedTripIsNotRecreated(t *testing.T) {
 	t.Parallel()
 	e := testutil.New(t, nil)
@@ -493,15 +567,94 @@ func TestVehicleLinking(t *testing.T) {
 	if linked != "" {
 		t.Fatal("a vehicle was guessed")
 	}
-	e.Must(204, "POST", api+"/sessions/"+id+"/vehicle", owner.Token, map[string]any{"vehicleId": vehicle, "remember": true})
+	link := func(status int, user testutil.User, session string, body map[string]any) testutil.Response {
+		t.Helper()
+		return e.Must(status, "POST", api+"/sessions/"+session+"/vehicle", user.Token, body)
+	}
+	link(200, owner, id, map[string]any{"vehicleId": vehicle, "remember": true})
 	if _, linked = session("session-0002", 2, "4711"); linked != vehicle {
 		t.Fatal("the remembered vehicle was not applied")
 	}
 	if _, linked = session("session-0003", 3, "4712"); linked != "" {
 		t.Fatal("another vehicle of the same model was assumed to be the same one")
 	}
-	id, _ = session("session-0004", 4, "-1")
-	e.Must(409, "POST", api+"/sessions/"+id+"/vehicle", owner.Token, map[string]any{"vehicleId": vehicle, "remember": true})
+	link(200, owner, id, map[string]any{"vehicleId": vehicle, "remember": false})
+	if _, linked = session("session-0004", 4, "4711"); linked != "" {
+		t.Fatal("the link was not forgotten")
+	}
+}
+
+// Vehicles that a player owns have negative IDs, which say nothing. The driver's choice
+// for the model has to be kept anyway.
+func TestVehicleWithoutUniqueID(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner, friend := e.User("owner"), e.User("friend")
+	company := e.Company(owner, "Org", false)
+	e.Join(company, owner, friend, "viewer")
+	pcs := map[string]testutil.Agent{"owner": e.Pair(company, owner), "friend": e.Pair(company, friend)}
+	truck := e.Must(200, "POST", records("vehicles"), owner.Token, map[string]any{"company": company, "label": "My Semi", "type": "truck", "driverType": "self"}).JSON["id"].(string)
+	other := e.Must(200, "POST", records("vehicles"), owner.Token, map[string]any{"company": company, "label": "Other Semi", "type": "truck", "driverType": "self"}).JSON["id"].(string)
+	n := int64(0)
+	drive := func(who, key string) string {
+		t.Helper()
+		n++
+		sid := "session-000" + strconv.FormatInt(n, 10)
+		b := testutil.Batch(sid, n, 1, 60, time.Now().Add(-time.Duration(20-n)*time.Minute), protocol.SourceNativeUDP)
+		b.SessionEnded = true
+		for i := range b.Samples {
+			b.Samples[i].VehicleRef = &protocol.VehicleRef{Key: key, Name: key, GameID: "-6"}
+		}
+		e.Must(200, "POST", api+"/agents/telemetry", pcs[who].Token, b)
+		e.Jobs.Rollup(time.Now().UTC())
+		return sid
+	}
+	of := func(sid string) (id, session, trip string) {
+		t.Helper()
+		r, err := e.App.FindFirstRecordByData("sessions", "agentSessionId", sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		x, err := e.App.FindFirstRecordByData("trips", "session", r.Id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Id, r.GetString("vehicle"), x.GetString("vehicle")
+	}
+	check := func(sid, want, why string) {
+		t.Helper()
+		if _, s, trip := of(sid); s != want || trip != want {
+			t.Fatalf("%s: session %q, trip %q, want %q", why, s, trip, want)
+		}
+	}
+	first, foreign, second, bus := drive("owner", "Long_Hauler"), drive("friend", "Long_Hauler"), drive("owner", "Long_Hauler"), drive("owner", "City_Bus")
+	id, _, _ := of(second)
+	if r := e.Must(200, "POST", api+"/sessions/"+id+"/vehicle", owner.Token, map[string]any{"vehicleId": truck, "remember": true}); r.JSON["sessions"] != 2.0 {
+		t.Fatalf("%s", r.Raw)
+	}
+	check(second, truck, "this drive")
+	check(first, truck, "an earlier drive of the same driver")
+	check(foreign, "", "the drive of somebody else")
+	check(bus, "", "another model")
+	check(drive("owner", "Long_Hauler"), truck, "the next drive")
+	check(drive("friend", "Long_Hauler"), "", "the next drive of somebody else")
+
+	// A viewer decides about the own drives without being allowed to edit the fleet.
+	id, _, _ = of(foreign)
+	e.Must(200, "POST", api+"/sessions/"+id+"/vehicle", friend.Token, map[string]any{"vehicleId": other, "remember": true})
+	check(drive("friend", "Long_Hauler"), other, "the choice of the viewer")
+	check(drive("owner", "Long_Hauler"), truck, "both choices stay apart")
+	id, _, _ = of(first)
+	e.Must(403, "POST", api+"/sessions/"+id+"/vehicle", friend.Token, map[string]any{"vehicleId": other, "remember": true})
+
+	// Unlinking works and is remembered as well.
+	id, _, _ = of(second)
+	e.Must(200, "POST", api+"/sessions/"+id+"/vehicle", owner.Token, map[string]any{"vehicleId": "", "remember": false})
+	check(second, "", "after unlinking")
+	check(drive("owner", "Long_Hauler"), "", "a drive after unlinking")
+	if count, _ := e.App.CountRecords("vehicle_links", dbx.HashExp{"company": company}); count != 1 {
+		t.Fatalf("%d links", count)
+	}
 }
 
 func TestAlertsAreDeduplicated(t *testing.T) {
@@ -570,7 +723,7 @@ func TestCompanyDeletion(t *testing.T) {
 	f, keep := populate(e, owner, "Doomed"), populate(e, owner, "Kept")
 	e.Must(400, "POST", api+"/companies/"+f.company+"/delete", owner.Token, map[string]any{"confirmName": "doomed"})
 	e.Must(204, "POST", api+"/companies/"+f.company+"/delete", owner.Token, map[string]any{"confirmName": "Doomed"})
-	for _, c := range []string{"memberships", "agents", "vehicles", "sessions", "telemetry_samples", "trips", "trip_breadcrumbs", "routes", "route_stops",
+	for _, c := range []string{"memberships", "agents", "vehicles", "sessions", "telemetry_samples", "trips", "trip_breadcrumbs", "routes", "route_stops", "worlds", "vehicle_links",
 		"live_vehicle_states", "audit_events", "invitations", "pairing_codes", "map_datasets", "route_graphs", "driven_roads"} {
 		if n, _ := e.App.CountRecords(c, dbx.HashExp{"company": f.company}); n != 0 {
 			t.Errorf("%d %s left", n, c)
@@ -661,7 +814,7 @@ func TestUpgradeDrawsExistingDrives(t *testing.T) {
 	f := populate(e, owner, "Org")
 	e.Must(204, "PATCH", api+"/trips/"+f.ids["trips"], owner.Token, map[string]any{"earnings": 700})
 	migrations := core.NewMigrationsRunner(e.App, core.AppMigrations)
-	if _, err := migrations.Down(1); err != nil {
+	if _, err := migrations.Down(4); err != nil { // back to version 0.1.0
 		t.Fatal(err)
 	}
 	if _, err := e.App.FindCollectionByNameOrId("driven_roads"); err == nil {
@@ -675,7 +828,7 @@ func TestUpgradeDrawsExistingDrives(t *testing.T) {
 		t.Fatalf("%d pieces", n)
 	}
 	r := e.Must(200, "GET", records("trips"), owner.Token, nil)
-	if total(t, r) != 1 || !strings.Contains(r.Raw, `"earnings":700`) || !strings.Contains(r.Raw, f.ids["trips"]) {
+	if total(t, r) != 1 || !strings.Contains(r.Raw, `"earnings":700`) || !strings.Contains(r.Raw, `"vehicle":"`+f.ids["vehicles"]+`"`) || !strings.Contains(r.Raw, f.ids["trips"]) {
 		t.Fatalf("the trip changed: %s", r.Raw)
 	}
 }

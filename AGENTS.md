@@ -13,6 +13,8 @@
 - User text is rendered as text only. Conversions between game metres and the map are in `web/src/lib/coords.ts`.
 - Starting the server must never open a browser window, and tests must not show windows. The real window is tested in CI.
 - `internal/shared/drive` decides what a trip is, for the server and the app. Local data of the app must survive every update.
-- A new sample field needs a new `SchemaVersion`: servers reject unknown fields, and apps do not send to older servers.
+- A new sample field needs a new `SchemaVersion`: servers reject unknown fields, and apps do not send to older servers. Add it to
+  `web/src/features/driving/values.ts` and run `UPDATE_GOLDEN=1 go test ./internal/agent/providers`; tests fail until it is shown.
+- World files with data of the game are private. Never commit one, nor data from it; tests use fictional places.
 - Before committing: `gofmt`, `go vet ./...`, `go test ./...`, and in `web`: `npm run lint`, `npm test`, `npm run build`,
   `npm run build:app`.

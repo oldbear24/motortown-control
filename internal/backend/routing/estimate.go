@@ -13,6 +13,9 @@ type Stop struct {
 	DwellSeconds float64 `json:"dwellSeconds"`
 	Action       string  `json:"action"`
 	Point        string  `json:"point"`
+	// Cargo is what is loaded or unloaded, by its ID in an imported world.
+	Cargo  string   `json:"cargo"`
+	Amount *float64 `json:"amount"`
 }
 
 // Assumptions are entered by the user. nil means that no assumption was made; there are

@@ -9,6 +9,7 @@ export function segments(points: TrackPoint[]): { x: number; y: number }[][] {
       out.push(part);
       part = [];
     }
+    if (p.position && part.length) for (const [x, y] of p.via ?? []) part.push({ x, y });
     if (p.position) part.push({ x: p.position.x, y: p.position.y });
   }
   if (part.length) out.push(part);

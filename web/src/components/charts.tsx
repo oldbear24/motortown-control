@@ -15,7 +15,7 @@ export interface TimePoint {
   value: number | null;
 }
 
-function Frame({ title, unit, empty, chart, table }: { title: string; unit: string; empty: boolean; chart: ReactNode; table: ReactNode }) {
+function Frame({ title, unit, empty, chart, table, legend }: { title: string; unit: string; empty: boolean; chart: ReactNode; table: ReactNode; legend?: [name: string, color: string][] }) {
   const [asTable, setAsTable] = useState(false);
   const id = useId();
   return (
@@ -30,42 +30,79 @@ function Frame({ title, unit, empty, chart, table }: { title: string; unit: stri
           </Button>
         )}
       </figcaption>
+      {legend && !empty && (
+        <ul className="mb-1 flex flex-wrap gap-x-4 text-sm">
+          {legend.map(([name, color]) => (
+            <li key={name} className="flex items-center gap-1.5">
+              <span aria-hidden className="h-0.5 w-4 rounded" style={{ background: color }} />
+              {name}
+            </li>
+          ))}
+        </ul>
+      )}
       {empty ? <p className="grid h-40 place-items-center rounded-md bg-ground text-soft">No values received</p> : asTable ? <div className="h-40 overflow-y-auto">{table}</div> : <div className="h-40">{chart}</div>}
     </figure>
   );
 }
 
-/** One measure over time. Every measure has its own chart, so scales are never mixed. Gaps in the data stay gaps. */
-export function TimeChart({ title, unit, points, decimals = 0 }: { title: string; unit: string; points: TimePoint[]; decimals?: number }) {
-  const time = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+export interface Series {
+  name: string;
+  points: TimePoint[];
+}
+const colors = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "var(--series-4)"];
+const dayMs = 86_400_000;
+
+/** Times within a day are shown as time, longer ranges as dates. */
+function timeText(span: number): { tick: (t: number) => string; full: (t: number) => string } {
+  const clock = (t: number) => new Date(t).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  if (span <= dayMs) return { tick: (t) => clock(t).slice(0, 5), full: clock };
+  const date = (t: number) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return { tick: date, full: (t) => `${date(t)}, ${clock(t).slice(0, 5)}` };
+}
+
+/** One measure over time, of up to four things. Every measure has its own chart, so scales are never mixed. Gaps in the data stay gaps. */
+export function LinesChart({ title, unit, series, decimals = 0, domain, dots }: { title: string; unit: string; series: Series[]; decimals?: number; domain?: [number, number]; dots?: boolean }) {
+  const shown = series.slice(0, colors.length);
+  const times = [...new Set(shown.flatMap((s) => s.points.map((p) => p.at)))].sort((a, b) => a - b);
+  const maps = shown.map((s) => new Map(s.points.map((p) => [p.at, p.value])));
+  const rows = times.map((at) => ({ at, v: maps.map((m) => m.get(at) ?? null) }));
+  const { tick, full } = timeText((times.at(-1) ?? 0) - (times[0] ?? 0));
+  const step = Math.max(1, Math.ceil(rows.length / 60));
   return (
     <Frame
       title={title}
       unit={unit}
-      empty={!points.some((p) => p.value !== null)}
+      legend={shown.length > 1 ? shown.map((s, i) => [s.name, colors[i] as string]) : undefined}
+      empty={!rows.some((r) => r.v.some((v) => v !== null))}
       chart={
         <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={points} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+          <LineChart data={rows} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--line)" />
-            <XAxis dataKey="at" type="number" domain={["dataMin", "dataMax"]} tickFormatter={(t: number) => time(t).slice(0, 5)} minTickGap={48} {...axis} />
-            <YAxis width={44} tickFormatter={(v: number) => num(v) ?? ""} domain={["auto", "auto"]} {...axis} />
-            <Tooltip {...tooltip} isAnimationActive={false} labelFormatter={(t) => time(Number(t))} formatter={(v) => [`${num(Number(v), decimals)} ${unit}`, title]} />
-            <Line dataKey="value" stroke="var(--series-1)" strokeWidth={2} dot={false} activeDot={{ r: 4 }} isAnimationActive={false} connectNulls={false} />
+            <XAxis dataKey="at" type="number" domain={["dataMin", "dataMax"]} tickFormatter={tick} minTickGap={48} {...axis} />
+            <YAxis width={44} tickFormatter={(v: number) => num(v, Number.isInteger(v) ? 0 : Math.min(2, decimals)) ?? ""} domain={domain ?? ["auto", "auto"]} {...axis} />
+            <Tooltip {...tooltip} isAnimationActive={false} labelFormatter={(t) => full(Number(t))} formatter={(v, name) => [`${num(Number(v), decimals)} ${unit}`, name]} />
+            {shown.map((s, i) => (
+              <Line key={s.name} dataKey={(r: { v: (number | null)[] }) => r.v[i]} name={s.name} stroke={colors[i]} strokeWidth={2} dot={dots ? { r: 3, strokeWidth: 0, fill: colors[i] } : false} activeDot={{ r: 4 }} isAnimationActive={false} connectNulls={false} />
+            ))}
           </LineChart>
         </ResponsiveContainer>
       }
       table={
-        <Table caption={title} head={["Time", `${title} (${unit})`]}>
-          {points.filter((_, i) => i % Math.max(1, Math.ceil(points.length / 60)) === 0).map((p) => (
-            <tr key={p.at}>
-              <td>{time(p.at)}</td>
-              <td>{num(p.value, decimals) ?? "Not available"}</td>
+        <Table caption={title} head={["Time", ...shown.map((s) => `${s.name} (${unit})`)]}>
+          {rows.filter((_, i) => i % step === 0).map((r) => (
+            <tr key={r.at}>
+              <td>{full(r.at)}</td>
+              {r.v.map((v, i) => <td key={i}>{num(v, decimals) ?? "Not available"}</td>)}
             </tr>
           ))}
         </Table>
       }
     />
   );
+}
+
+export function TimeChart({ title, points, ...rest }: { title: string; unit: string; points: TimePoint[]; decimals?: number; dots?: boolean }) {
+  return <LinesChart title={title} series={[{ name: title, points }]} {...rest} />;
 }
 
 export function DayBars({ title, unit, days, decimals = 0 }: { title: string; unit: string; days: { day: string; value: number | null }[]; decimals?: number }) {

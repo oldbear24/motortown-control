@@ -67,7 +67,7 @@ func TestEnvelope(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, mutate := range map[string]func(*Batch){
-		"schema":        func(b *Batch) { b.SchemaVersion = 3 },
+		"schema":        func(b *Batch) { b.SchemaVersion = SchemaVersion + 1 },
 		"no schema":     func(b *Batch) { b.SchemaVersion = 0 },
 		"batch id":      func(b *Batch) { b.BatchID = "../../etc" },
 		"session id":    func(b *Batch) { b.AgentSessionID = "" },

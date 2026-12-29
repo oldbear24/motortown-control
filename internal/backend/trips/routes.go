@@ -4,7 +4,6 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -12,28 +11,29 @@ import (
 	"time"
 
 	"github.com/pocketbase/dbx"
+	"github.com/pocketbase/pocketbase/apis"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/shared/drive"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
+	"github.com/oldbear24/motortown-control/internal/shared/units"
 )
 
 const (
-	bodyLimit      = 8 << 10
-	maxTrackPoints = 2000
-	maxTripsQuery  = 20_000
+	bodyLimit     = 8 << 10
+	maxTripsQuery = 20_000
 )
 
 // Register installs routes and hooks.
 func Register(se *core.ServeEvent) {
 	g := se.Router.Group(kit.Prefix)
-	g.GET("/trips/{id}/track", kit.Handle(track))
+	g.GET("/trips/{id}/track", kit.Handle(track)).Bind(apis.Gzip())
 	g.PATCH("/trips/{id}", kit.Handle(editTrip))
 	g.GET("/trips/export", kit.Handle(exportCSV))
 	g.GET("/analytics/summary", kit.Handle(summary))
-	g.GET("/live/history", kit.Handle(history))
+	g.GET("/live/history", kit.Handle(history)).Bind(apis.Gzip())
 	g.POST("/sessions/{id}/vehicle", kit.Handle(linkVehicle))
 	registerRoads(se)
 }
@@ -66,14 +66,6 @@ func loadTrip(e *core.RequestEvent) (trip, user, member *core.Record, err error)
 	return trip, user, member, err
 }
 
-type trackPoint struct {
-	At       time.Time          `json:"at"`
-	Position *protocol.Position `json:"position"`
-	Metrics  json.RawMessage    `json:"metrics"`
-	// Break means that the line to the previous point is not known to have been driven.
-	Break bool `json:"break"`
-}
-
 func track(e *core.RequestEvent) error {
 	trip, _, _, err := loadTrip(e)
 	if err != nil {
@@ -89,31 +81,18 @@ func track(e *core.RequestEvent) error {
 	if err != nil {
 		return err
 	}
-	step := (len(rows) + maxTrackPoints - 1) / maxTrackPoints
-	out := make([]trackPoint, 0, min(len(rows), maxTrackPoints+1))
-	pendingBreak := false
-	var prevAt time.Time
-	var prevPos *protocol.Position
+	points := make([]drive.TrackPoint, len(rows))
 	for i, r := range rows {
-		var pos *protocol.Position
-		if err := json.Unmarshal([]byte(r.Position), &pos); err != nil {
+		points[i] = drive.TrackPoint{At: r.CapturedAt.Time(), Metrics: json.RawMessage(r.Metrics)}
+		var stored *drive.StoredPosition
+		if err := json.Unmarshal([]byte(r.Position), &stored); err != nil {
 			return err
 		}
-		at := r.CapturedAt.Time()
-		if i > 0 {
-			dt := at.Sub(prevAt).Seconds()
-			if pos == nil || prevPos == nil || dt > 60 || drive.Distance(pos, prevPos) > 140*math.Max(dt, 1) {
-				pendingBreak = true
-			}
+		if stored != nil {
+			points[i].Position, points[i].Via = &stored.Position, stored.Via
 		}
-		prevAt, prevPos = at, pos
-		if step > 1 && i%step != 0 && i != len(rows)-1 {
-			continue
-		}
-		out = append(out, trackPoint{At: at, Position: pos, Metrics: json.RawMessage(r.Metrics), Break: pendingBreak})
-		pendingBreak = false
 	}
-	return e.JSON(http.StatusOK, map[string]any{"tripId": trip.Id, "points": out, "storedPoints": len(rows),
+	return e.JSON(http.StatusOK, map[string]any{"tripId": trip.Id, "points": drive.Finish(points, drive.MaxTrackPoints), "storedPoints": len(rows),
 		"pointsExpired": len(rows) == 0 && trip.GetInt("sampleCount") > 0})
 }
 
@@ -192,62 +171,114 @@ func linkVehicle(e *core.RequestEvent) error {
 	if err := kit.Decode(e, bodyLimit, &in); err != nil {
 		return err
 	}
+	var ref protocol.VehicleRef
+	_ = session.UnmarshalJSONField("vehicleRef", &ref)
+	driver := session.GetString("driver")
+	if in.Remember && ref.Key == "" {
+		return kit.Fail(http.StatusConflict, "vehicle_not_identifiable", "The game does not say which model this is, so the link cannot be remembered.")
+	}
+	// The game's own ID recognizes a vehicle for every driver. Remembering it changes the
+	// vehicle, so it needs the right to edit the fleet.
+	byID := ref.Unique() && planner
+	linked := 0
 	err = e.App.RunInTransaction(func(tx core.App) error {
 		if in.VehicleID != "" {
 			v, err := tx.FindRecordById("vehicles", in.VehicleID)
 			if err != nil || v.GetString("company") != company {
 				return kit.ErrNotFound
 			}
-			if in.Remember {
-				if !planner {
-					return kit.ErrForbidden
-				}
-				var ref protocol.VehicleRef
-				_ = session.UnmarshalJSONField("vehicleRef", &ref)
-				if id, err := strconv.ParseInt(ref.GameID, 10, 64); err != nil || id <= 0 || ref.Key == "" {
-					return kit.Fail(http.StatusConflict, "vehicle_not_identifiable",
-						"The game does not give this vehicle a usable ID, so the link cannot be remembered.")
-				}
+			same := v.GetString("gameVehicleKey") == ref.Key && v.GetString("gameVehicleId") == ref.GameID
+			if byID && (in.Remember || (same && v.GetBool("autoLink"))) {
 				v.Set("gameVehicleKey", ref.Key)
 				v.Set("gameVehicleId", ref.GameID)
-				v.Set("autoLink", true)
+				v.Set("autoLink", in.Remember)
 				if err := tx.Save(v); err != nil {
 					return err
 				}
 			}
 		}
-		// Reload inside the transaction so that no newer sample counters are overwritten.
-		fresh, err := tx.FindRecordById("sessions", session.Id)
-		if err != nil {
-			return kit.ErrNotFound
+		if err := rememberModel(tx, company, driver, ref.Key, in.VehicleID, in.Remember && !byID); err != nil {
+			return err
+		}
+		sessions := []string{session.Id}
+		if in.Remember && in.VehicleID != "" {
+			// Earlier drives of the same driver with this model, unless somebody linked them.
+			filter := "company = {:c} && driver = {:d} && vehicle = '' && vehicleRef.key = {:k}"
+			if byID {
+				filter += " && vehicleRef.gameId = {:i}"
+			}
+			earlier, err := tx.FindRecordsByFilter("sessions", filter, "-startedAt", 2000, 0, dbx.Params{"c": company, "d": driver, "k": ref.Key, "i": ref.GameID})
+			if err != nil {
+				return err
+			}
+			for _, s := range earlier {
+				if s.Id != session.Id {
+					sessions = append(sessions, s.Id)
+				}
+			}
 		}
 		link := ""
 		if in.VehicleID != "" {
 			link = "manual"
 		}
-		fresh.Set("vehicle", in.VehicleID)
-		fresh.Set("vehicleLink", link)
-		if err := tx.Save(fresh); err != nil {
-			return err
-		}
-		for _, table := range []string{"trips", "live_vehicle_states"} {
-			records, err := tx.FindAllRecords(table, dbx.HashExp{"session": session.Id})
+		for _, id := range sessions {
+			// Reload inside the transaction so that no newer sample counters are overwritten.
+			fresh, err := tx.FindRecordById("sessions", id)
 			if err != nil {
+				return kit.ErrNotFound
+			}
+			fresh.Set("vehicle", in.VehicleID)
+			fresh.Set("vehicleLink", link)
+			if err := tx.Save(fresh); err != nil {
 				return err
 			}
-			for _, r := range records {
-				r.Set("vehicle", in.VehicleID)
-				if err := tx.Save(r); err != nil {
+			for _, table := range []string{"trips", "live_vehicle_states"} {
+				records, err := tx.FindAllRecords(table, dbx.HashExp{"session": id})
+				if err != nil {
 					return err
+				}
+				for _, r := range records {
+					r.Set("vehicle", in.VehicleID)
+					if err := tx.Save(r); err != nil {
+						return err
+					}
 				}
 			}
 		}
+		linked = len(sessions)
 		return nil
 	})
 	if err != nil {
 		return err
 	}
-	return e.NoContent(http.StatusNoContent)
+	return e.JSON(http.StatusOK, map[string]int{"sessions": linked})
+}
+
+// rememberModel stores or removes the driver's choice for a model.
+func rememberModel(tx core.App, company, driver, key, vehicle string, remember bool) error {
+	if key == "" {
+		return nil
+	}
+	link, err := tx.FindFirstRecordByFilter("vehicle_links", "company = {:c} && user = {:u} && gameVehicleKey = {:k}", dbx.Params{"c": company, "u": driver, "k": key})
+	if err != nil {
+		link = nil
+	}
+	if !remember || vehicle == "" {
+		if link == nil {
+			return nil
+		}
+		return tx.Delete(link)
+	}
+	if link == nil {
+		c, err := tx.FindCachedCollectionByNameOrId("vehicle_links")
+		if err != nil {
+			return err
+		}
+		link = core.NewRecord(c)
+		link.Load(map[string]any{"company": company, "user": driver, "gameVehicleKey": key})
+	}
+	link.Set("vehicle", vehicle)
+	return tx.Save(link)
 }
 
 // history returns recent detailed samples of one agent for the live charts.
@@ -451,16 +482,29 @@ func exportCSV(e *core.RequestEvent) error {
 	}
 	_ = w.Write([]string{"started_at_utc", "ended_at_utc", "driver", "vehicle", "game_vehicle", "state", "source",
 		"distance_m", "distance_method", "duration_s", "moving_s", "paused_s", "max_speed_kmh", "fuel_used_l",
-		"energy_used_kwh", safeCell("earnings_manual (" + currency + ")"), safeCell("costs_manual (" + currency + ")"), "notes"})
+		"energy_used_kwh", safeCell("earnings_manual (" + currency + ")"), safeCell("costs_manual (" + currency + ")"), "notes",
+		"tyre_wear_start_percent", "tyre_wear_end_percent", "engine_damage_start_percent", "engine_damage_end_percent", "max_coolant_c", "max_tyre_c", "max_brake_c"})
 	num := func(r *core.Record, f string) string {
 		if v := optional(r, f); v != nil {
 			return strconv.FormatFloat(*v, 'f', -1, 64)
 		}
 		return "" // unknown is empty, never zero
 	}
+	value := func(v *float64, factor float64) string {
+		if v == nil {
+			return ""
+		}
+		return strconv.FormatFloat(units.Round(*v*factor, 2), 'f', -1, 64)
+	}
 	for _, t := range trips {
 		var ref protocol.VehicleRef
 		_ = t.UnmarshalJSONField("vehicleRef", &ref)
+		var c *drive.Condition
+		_ = t.UnmarshalJSONField("condition", &c)
+		wearStart, wearEnd := c.WorstTire()
+		if c == nil {
+			c = &drive.Condition{}
+		}
 		_ = w.Write([]string{
 			t.GetDateTime("startedAt").Time().Format(time.RFC3339), t.GetDateTime("endedAt").Time().Format(time.RFC3339),
 			safeCell(name("users", t.GetString("driver"), "name")), safeCell(name("vehicles", t.GetString("vehicle"), "label")),
@@ -468,6 +512,8 @@ func exportCSV(e *core.RequestEvent) error {
 			fmt.Sprintf("%.0f", t.GetFloat("durationS")), fmt.Sprintf("%.0f", t.GetFloat("movingS")),
 			fmt.Sprintf("%.0f", t.GetFloat("pausedS")), num(t, "maxSpeedKmh"), num(t, "fuelUsedL"), num(t, "energyUsedKwh"),
 			num(t, "earnings"), num(t, "costs"), safeCell(t.GetString("notes")),
+			value(wearStart, 100), value(wearEnd, 100), value(c.EngineStart, 100), value(c.EngineEnd, 100),
+			value(c.MaxCoolantC, 1), value(c.MaxTireC, 1), value(c.MaxBrakeC, 1),
 		})
 	}
 	w.Flush()

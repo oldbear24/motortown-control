@@ -31,12 +31,13 @@ export class ApiError extends Error {
 }
 
 async function request(method: string, path: string, body?: unknown): Promise<Response> {
+  const file = body instanceof Blob;
   const headers: Record<string, string> = {};
   if (pb.authStore.isValid) headers.Authorization = `Bearer ${pb.authStore.token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (body !== undefined) headers["Content-Type"] = file ? "application/octet-stream" : "application/json";
   let res: Response;
   try {
-    res = await fetch(prefix + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    res = await fetch(prefix + path, { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) });
   } catch {
     throw new ApiError("The server cannot be reached. Check your connection.", 0, "offline", "");
   }

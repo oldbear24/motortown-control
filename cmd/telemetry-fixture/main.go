@@ -27,6 +27,7 @@ func main() {
 	vehicle := flag.Int("vehicle", 0, "simulated vehicle, 0 to 2")
 	speedup := flag.Float64("speedup", 1, "simulated seconds per real second")
 	offset := flag.Float64("offset", 0, "move the simulated world by this many metres in X and Y")
+	id := flag.Int64("id", 0, "use this vehicle ID; the game gives negative ones to vehicles of players")
 	replay := flag.String("replay", "", "send a file made by \"agent capture\" instead")
 	flag.Parse()
 	addr, err := netip.ParseAddrPort(*target)
@@ -79,6 +80,9 @@ func main() {
 			for _, at := range []int{32, 36} { // X and Y of the position, in centimetres
 				v := math.Float32frombits(binary.LittleEndian.Uint32(data[at:])) + float32(*offset*100)
 				binary.LittleEndian.PutUint32(data[at:], math.Float32bits(v))
+			}
+			if *id != 0 {
+				binary.LittleEndian.PutUint64(data[20:], uint64(*id))
 			}
 			_, _ = conn.Write(data) // nobody listening is fine
 		}

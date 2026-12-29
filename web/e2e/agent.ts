@@ -23,11 +23,11 @@ export class TestAgent {
     this.process = spawn(exe, ["run", "--demo", "--vehicle", String(vehicle)], { env: this.env, stdio: "ignore" });
   }
   /** Receives native packets of a simulated game that runs far away from the world's origin. */
-  startNative(port: number, offset: number): void {
+  startNative(port: number, offset: number, args: string[] = []): void {
     const set = spawnSync(exe, ["set", "port", String(port)], { env: this.env, encoding: "utf8" });
     if (set.status !== 0) throw new Error(`setting the port failed: ${set.stderr}`);
     this.process = spawn(exe, ["run"], { env: this.env, stdio: "ignore" });
-    this.game = spawn(fixture, ["--target", `127.0.0.1:${port}`, "--duration", "80s", "--offset", String(offset)], { stdio: "ignore" });
+    this.game = spawn(fixture, ["--target", `127.0.0.1:${port}`, "--duration", "80s", "--offset", String(offset), ...args], { stdio: "ignore" });
   }
   async stop(): Promise<void> {
     this.game?.kill();

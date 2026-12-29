@@ -10,21 +10,23 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"strconv"
 	"time"
 )
 
 // SchemaVersion is independent of the application version and the game protocol version.
-// Version 2 added the detailed engine, environment, race and wheel values. The server
-// accepts all versions from MinSchemaVersion on.
+// Version 2 added the detailed engine, environment, race and wheel values, version 3 the
+// remaining values of the game's protocol. The server accepts all versions from
+// MinSchemaVersion on.
 const (
-	SchemaVersion    = 2
+	SchemaVersion    = 3
 	MinSchemaVersion = 1
 )
 
 // Hard limits enforced by both sides.
 const (
 	MaxSamplesPerBatch = 200
-	MaxBatchBytes      = 512 << 10
+	MaxBatchBytes      = 1 << 20
 )
 
 // Sources of a sample.
@@ -47,6 +49,13 @@ type VehicleRef struct {
 	Name      string `json:"name,omitempty"`
 	GameID    string `json:"gameId,omitempty"`
 	ClassHash uint32 `json:"classHash,omitempty"`
+}
+
+// Unique reports whether the game's ID can be used to recognize the vehicle. Negative IDs
+// and zero are shared by many vehicles.
+func (v *VehicleRef) Unique() bool {
+	id, err := strconv.ParseInt(v.GameID, 10, 64)
+	return err == nil && id > 0 && v.Key != ""
 }
 
 // Sample is one normalized observation.
@@ -110,6 +119,31 @@ type Sample struct {
 	Race            *Race    `json:"race,omitempty"`
 	Wheels          []Wheel  `json:"wheels,omitempty"`
 
+	// Schema 3.
+	Transmission      string   `json:"transmission,omitempty"`
+	FuelType          string   `json:"fuelType,omitempty"`
+	AutopilotMode     string   `json:"autopilotMode,omitempty"`   // cruise_control or autopilot
+	AutopilotMaxKmh   *float64 `json:"autopilotMaxKmh,omitempty"` // only when the player set a cap
+	ForwardGears      *int     `json:"forwardGears,omitempty"`
+	ReverseGears      *int     `json:"reverseGears,omitempty"`
+	GearRatio         *float64 `json:"gearRatio,omitempty"`
+	FuelEconomyKpl    *float64 `json:"fuelEconomyKpl,omitempty"` // km per kWh for electric vehicles
+	EnergyCapacityKwh *float64 `json:"energyCapacityKwh,omitempty"`
+	VehicleWeightKg   *float64 `json:"vehicleWeightKg,omitempty"` // without trailers
+	WheelCount        *int     `json:"wheelCount,omitempty"`      // can exceed the wheels in detail
+	Abs               *bool    `json:"abs,omitempty"`
+	TractionControl   *bool    `json:"tractionControl,omitempty"`
+	RevLimiter        *bool    `json:"revLimiter,omitempty"`
+	Shifting          *bool    `json:"shifting,omitempty"`
+	AutoShift         *bool    `json:"autoShift,omitempty"`
+	BrakeLights       *bool    `json:"brakeLights,omitempty"`
+	Horn              *bool    `json:"horn,omitempty"`
+	WrongWay          *bool    `json:"wrongWay,omitempty"`
+	TrailerAttached   *bool    `json:"trailerAttached,omitempty"`
+	Police            *bool    `json:"police,omitempty"`
+	Suspect           *bool    `json:"suspect,omitempty"`
+	Motion            *Motion  `json:"motion,omitempty"`
+
 	IsDriving bool  `json:"isDriving"`
 	Paused    *bool `json:"paused"`
 	// AIDriving means autopilot is driving the player's own vehicle. It says nothing
@@ -124,7 +158,29 @@ type Wheel struct {
 	TireTempC  float64 `json:"tire"`
 	BrakeTempC float64 `json:"brake"`
 	Damage     float64 `json:"damage"`
-	Surface    string  `json:"surface,omitempty"`
+	Surface    string  `json:"surface,omitempty"` // empty while the wheel is in the air
+
+	// Schema 3.
+	SpinRadS   *float64 `json:"spin,omitempty"`
+	SlipRatio  *float64 `json:"slip,omitempty"`
+	SlipDeg    *float64 `json:"slipDeg,omitempty"`
+	Suspension *float64 `json:"susp,omitempty"`  // 0 extended to 1 compressed
+	TravelM    *float64 `json:"suspM,omitempty"` // from the unloaded position
+	LoadN      *float64 `json:"loadN,omitempty"`
+}
+
+// Motion is how the vehicle moves and leans, seen from the vehicle.
+type Motion struct {
+	ForwardMs     float64 `json:"forward"`
+	RightMs       float64 `json:"right"`
+	UpMs          float64 `json:"up"`
+	AccelRightMs2 float64 `json:"accelRight"`
+	AccelUpMs2    float64 `json:"accelUp"`
+	PitchDeg      float64 `json:"pitch"`     // positive: nose up
+	RollDeg       float64 `json:"roll"`      // positive: leaning to the right
+	PitchDegS     float64 `json:"pitchRate"` // the same directions, per second
+	RollDegS      float64 `json:"rollRate"`
+	YawDegS       float64 `json:"yawRate"` // positive: turning right
 }
 
 // Race holds the values of the game's race timer. They are not official results.
@@ -138,6 +194,13 @@ type Race struct {
 	LapS     float64  `json:"lapS"`
 	LastLapS *float64 `json:"lastLapS,omitempty"`
 	BestLapS *float64 `json:"bestLapS,omitempty"`
+
+	// Schema 3.
+	Passed       *int  `json:"passed,omitempty"` // checkpoints passed
+	Checkpoints  *int  `json:"checkpoints,omitempty"`
+	InEvent      *bool `json:"inEvent,omitempty"`
+	Finished     *bool `json:"finished,omitempty"`
+	Disqualified *bool `json:"disqualified,omitempty"`
 }
 
 // MaxWheels is the number of wheels the game reports in detail.
@@ -313,6 +376,11 @@ func (s *Sample) Validate() error {
 		{"rainStrength", s.RainStrength, 0, 1.01},
 		{"airTempC", s.AirTempC, -100, 200},
 		{"timeOfDayH", s.TimeOfDayH, 0, 24.01},
+		{"autopilotMaxKmh", s.AutopilotMaxKmh, 0, 2000},
+		{"gearRatio", s.GearRatio, -1e4, 1e4},
+		{"fuelEconomyKpl", s.FuelEconomyKpl, 0, 1e6},
+		{"energyCapacityKwh", s.EnergyCapacityKwh, 0, 1e6},
+		{"vehicleWeightKg", s.VehicleWeightKg, 0, 1e7},
 	} {
 		if b.v != nil && !finiteWithin(*b.v, b.min, b.max) {
 			return fmt.Errorf("%s out of range", b.name)
@@ -321,8 +389,17 @@ func (s *Sample) Validate() error {
 	if s.Gear != nil && (*s.Gear < -32 || *s.Gear > 64) {
 		return errors.New("gear out of range")
 	}
-	if s.TrailerCount != nil && (*s.TrailerCount < 0 || *s.TrailerCount > 255) {
-		return errors.New("trailerCount out of range")
+	for _, n := range []*int{s.TrailerCount, s.ForwardGears, s.ReverseGears, s.WheelCount} {
+		if n != nil && (*n < 0 || *n > 255) {
+			return errors.New("count out of range")
+		}
+	}
+	if m := s.Motion; m != nil {
+		for _, v := range []float64{m.ForwardMs, m.RightMs, m.UpMs, m.AccelRightMs2, m.AccelUpMs2, m.PitchDeg, m.RollDeg, m.PitchDegS, m.RollDegS, m.YawDegS} {
+			if !finiteWithin(v, -1e5, 1e5) {
+				return errors.New("motion out of range")
+			}
+		}
 	}
 	if v := s.VehicleRef; v != nil && (len(v.Key) > 64 || len(v.Name) > 128 || len(v.GameID) > 24) {
 		return errors.New("vehicleRef too long")
@@ -330,7 +407,7 @@ func (s *Sample) Validate() error {
 	if s.ProtocolVersion != nil && len(*s.ProtocolVersion) > 16 {
 		return errors.New("protocolVersion too long")
 	}
-	for _, word := range []string{s.TurnSignal, s.Mission, s.Destination, s.Weather} {
+	for _, word := range []string{s.TurnSignal, s.Mission, s.Destination, s.Weather, s.Transmission, s.FuelType, s.AutopilotMode} {
 		if !validWord(word) {
 			return errors.New("unknown word")
 		}
@@ -342,6 +419,11 @@ func (s *Sample) Validate() error {
 		if !finiteWithin(w.ForwardM, -100, 100) || !finiteWithin(w.RightM, -100, 100) || !finiteWithin(w.TireTempC, -100, 5000) ||
 			!finiteWithin(w.BrakeTempC, -100, 5000) || !finiteWithin(w.Damage, 0, 1.01) || !validWord(w.Surface) {
 			return errors.New("wheel out of range")
+		}
+		for _, v := range []*float64{w.SpinRadS, w.SlipRatio, w.SlipDeg, w.Suspension, w.TravelM, w.LoadN} {
+			if v != nil && !finiteWithin(*v, -1e8, 1e8) {
+				return errors.New("wheel out of range")
+			}
 		}
 	}
 	if r := s.Race; r != nil {
@@ -356,7 +438,7 @@ func (s *Sample) Validate() error {
 				return errors.New("race time out of range")
 			}
 		}
-		for _, n := range []*int{r.Position, r.Racers, r.Lap, r.Laps} {
+		for _, n := range []*int{r.Position, r.Racers, r.Lap, r.Laps, r.Passed, r.Checkpoints} {
 			if n != nil && (*n < 0 || *n > 65535) {
 				return errors.New("race value out of range")
 			}

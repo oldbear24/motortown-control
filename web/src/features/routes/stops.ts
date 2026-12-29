@@ -9,10 +9,11 @@ export function move<T>(list: T[], from: number, to: number): T[] {
 }
 
 /** Plain text for configuring the route in the game by hand. */
-export function stopList(name: string, stops: Stop[], loop: boolean): string {
+export function stopList(name: string, stops: Stop[], loop: boolean, cargo: (id: string) => string = (id) => id): string {
   const lines = stops.map((s, i) => {
     const wait = s.dwellSeconds > 0 ? `, wait ${s.dwellSeconds} s` : "";
-    return `${i + 1}. ${s.label || "Unnamed stop"} (X ${Math.round(s.x)} m, Y ${Math.round(s.y)} m${wait})`;
+    const what = s.cargo && (s.action === "load" || s.action === "unload") ? `${s.action === "load" ? ": load" : ": unload"} ${s.amount ? `${s.amount} × ` : ""}${cargo(s.cargo)}` : "";
+    return `${i + 1}. ${s.label || "Unnamed stop"}${what} (X ${Math.round(s.x)} m, Y ${Math.round(s.y)} m${wait})`;
   });
   return [name || "Route", ...lines, loop ? "Then back to stop 1." : ""].filter(Boolean).join("\n");
 }

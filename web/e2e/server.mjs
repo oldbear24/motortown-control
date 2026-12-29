@@ -6,8 +6,10 @@ import { join, resolve } from "node:path";
 
 // On Windows the server is stopped without a chance to clean up, so older runs are removed here.
 for (const name of readdirSync(tmpdir())) {
+  if (!/^fleet-(e2e|agent)-\w{6}$/.test(name)) continue;
   const old = join(tmpdir(), name);
-  if (/^fleet-(e2e|agent)-\w{6}$/.test(name) && Date.now() - statSync(old).mtimeMs > 3_600_000) rmSync(old, { recursive: true, force: true });
+  const changed = statSync(old, { throwIfNoEntry: false })?.mtimeMs; // another run may remove it at this moment
+  if (changed !== undefined && Date.now() - changed > 3_600_000) rmSync(old, { recursive: true, force: true });
 }
 
 const exe = resolve("..", "bin", process.platform === "win32" ? "server.exe" : "server");

@@ -24,13 +24,14 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 | POST `/agents/revoke` | Owner, administrator, agent's user | Revoke an agent |
 | POST `/agents/pair` | Holder of a code | Enroll; returns the credential once |
 | POST `/agents/heartbeat`, `/telemetry`, `/rotate`, `/unpair` | Agent | State, samples, new credential, give up access |
-| GET `/agents/team`, `/agents/driven?after=` | Agent | Live state and driven roads of its organization |
+| GET `/agents/team`, `/agents/driven?after=`, `/agents/maps`, `/agents/maps/{id}` | Agent | Live state, driven roads and map images of its organization |
 | GET `/map/driven?company=&after=` | Member | Driven roads as `x1, y1, x2, y2`; `cursor` loads only new ones |
 | POST `/map/driven/clear` | Owner, administrator | Clear the driven roads |
 | GET `/capabilities?company=` | Member | Available data, thresholds, retention, server time |
 | GET `/live/history?agent=&minutes=` | Member | Detailed samples of up to 60 minutes |
-| POST `/sessions/{id}/vehicle` | Driver, dispatcher and above | Link a session to a fleet vehicle |
-| GET `/trips/{id}/track` | Member | Up to 2,000 track points; `break` marks gaps |
+| POST `/sessions/{id}/vehicle` | Driver, dispatcher and above | Link a drive to a fleet vehicle. `remember` also applies it to earlier and later drives |
+| POST `/worlds/import?company=` | Owner, administrator | Import a [world file](map-import.md#world-file) as the request body, up to 64 MB |
+| GET `/trips/{id}/track` | Member | Up to 2,000 track points with all values; `via` is the way from the previous point, `break` marks gaps |
 | PATCH `/trips/{id}` | Driver, dispatcher and above | `earnings`, `costs`, `notes`; `null` means unknown |
 | GET `/trips/export?company=&from=&to=` | Member | CSV |
 | GET `/analytics/summary?company=&from=&to=` | Member | Totals with the number of trips that have a value |
@@ -43,18 +44,18 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 
 ## Telemetry batch
 
-Up to 200 samples and 512 KB. Types: [`internal/shared/protocol`](../internal/shared/protocol/protocol.go).
+Up to 200 samples and 1 MB. Types: [`internal/shared/protocol`](../internal/shared/protocol/protocol.go).
 
 ```json
 {
-  "schemaVersion": 2, "batchId": "uuid", "agentSessionId": "uuid", "sessionOrdinal": 12,
+  "schemaVersion": 3, "batchId": "uuid", "agentSessionId": "uuid", "sessionOrdinal": 12,
   "sentAt": "2026-12-28T15:00:01Z", "sessionEnded": false,
   "samples": [{ "sequence": 1, "capturedAt": "2026-12-28T15:00:00Z", "source": "native_udp", "speedKmh": 72.0,
                 "coolantTempC": 91.5, "fuelL": null, "position": { "x": 123.45, "y": -60.0, "z": 1.0 }, "isDriving": true }]
 }
 ```
 
-Schema 2 added the engine, wheel, weather and race values; version 1 is still accepted. Samples may be as old as `maxAgeHours` in
+Schema 2 added the engine, wheel, weather and race values, schema 3 the remaining values of the game; older versions are still accepted. Samples may be as old as `maxAgeHours` in
 `/config`. Distances are metres, `null` means not available. The answer
 `{"accepted": 1, "duplicates": 0, "rejected": 0, "highestSequence": 1, …}` means that the batch is stored durably. Agents
 repeat a batch after `429`, `5xx` and connection failures, and drop it after other `4xx` answers.

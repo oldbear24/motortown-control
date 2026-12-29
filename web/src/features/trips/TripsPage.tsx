@@ -6,6 +6,7 @@ import { download, query } from "../../lib/api";
 import { useCollection } from "../../lib/data";
 import { UNAVAILABLE, dateTime, distance, duration, num, parseTime, withUnit } from "../../lib/format";
 import type { Trip, Vehicle } from "../../types";
+import { Change, worst } from "../condition/ConditionView";
 
 export function dayRange(from: string, to: string): { from: string; to: string } {
   const end = new Date(`${to}T00:00:00`);
@@ -52,7 +53,7 @@ export default function TripsPage() {
             </Empty>
           ) : (
             <>
-              <Table caption="Trips" head={["Started", "Driver", "Vehicle", "Distance", "Time", "Fuel used", "Income"]}>
+              <Table caption="Trips" head={["Started", "Driver", "Vehicle", "Distance", "Time", "Fuel used", "Most worn tyre", "Income"]}>
                 {rows.slice(0, limit).map((t) => (
                   <tr key={t.id}>
                     <td>
@@ -64,6 +65,7 @@ export default function TripsPage() {
                     <td>{t.distanceMethod === "speed_estimate" && "about "}{distance(t.distanceM)}</td>
                     <td>{duration(t.durationS)}</td>
                     <td>{t.energyUsedKwh !== null ? withUnit(t.energyUsedKwh, "kWh", 1) : withUnit(t.fuelUsedL, "L", 1)}</td>
+                    <td><Change from={worst(t.condition, "start")} to={worst(t.condition, "end")} /></td>
                     <td>{t.earnings === null ? <span className="text-soft">{UNAVAILABLE}</span> : `${num(t.earnings)} ${company.currencyLabel}`}</td>
                   </tr>
                 ))}

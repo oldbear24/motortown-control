@@ -83,7 +83,19 @@ it knows and ignores a longer tail. Any other major version is rejected.
 | `mission`, `destination`, `turnSignal`, `race` | activity | 1.1 | absent when there is none; 255 becomes "unknown" |
 | `cruiseKmh`, `limiterKmh` | targets | 1.1 | only while active |
 | `accelMs2`, `steering`, `clutch`, `handbrake`, `headlight`, `highBeam`, `ignition` | inputs and state | 1.0/1.1 | none |
+| `motion` | velocity, acceleration and rotation of the vehicle, pitch and roll | 1.0 | metres, degrees; nose up, leaning right and turning right are positive |
+| `abs`, `tractionControl`, `revLimiter`, `shifting`, `autoShift`, `brakeLights`, `horn`, `wrongWay`, `trailerAttached`, `police`, `suspect` | flags | 1.1 | none |
+| `transmission`, `fuelType`, `autopilotMode` | enumerations | 1.1 | words |
+| `gearRatio`, `forwardGears`, `reverseGears`, `autopilotMaxKmh`, `fuelEconomyKpl`, `energyCapacityKwh`, `wheelCount` | details | 1.0/1.1 | 0 → null where it means "undefined" |
+| `vehicleWeightKg` | gross weight | 1.2 | without trailers |
+| `wheels[]` `spin`, `slip`, `slipDeg`, `susp`, `suspM`, `loadN` | wheel records | 1.1 | slip above 100 is left out: it only occurs when the vehicle hardly moves |
+| `race` `passed`, `checkpoints`, `inEvent`, `finished`, `disqualified` | race section and flags | 1.1 | index of the last checkpoint + 1 |
 | `moneyBalance` | money | 1.1 | the player's own balance; opt-in, off by default |
+
+Not used, because they add nothing for a driver: frame number, world velocity (speed and direction say the same) and the reverse flag (a negative
+gear says the same).
+
+The signs of `motion` were compared with the recorded drive: measured rotation and the change of the angles agree.
 
 A v1.0 packet has no fields from 1.1 or 1.2, so those values are **null**, never zero.
 

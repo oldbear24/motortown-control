@@ -2,6 +2,10 @@
 package auth
 
 import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -241,7 +245,7 @@ func (s *Service) deleteCompany(e *core.RequestEvent) error {
 
 // exportTables lists what belongs to a data export. Credentials, codes, invitations and
 // integration secrets are deliberately absent.
-var exportTables = []string{"vehicles", "routes", "route_stops", "map_points", "game_servers", "sessions", "trips",
+var exportTables = []string{"vehicles", "routes", "route_stops", "map_points", "game_servers", "worlds", "sessions", "trips",
 	"trip_breadcrumbs", "audit_events"}
 
 func (s *Service) exportCompany(e *core.RequestEvent) error {
@@ -257,21 +261,54 @@ func (s *Service) exportCompany(e *core.RequestEvent) error {
 	if err != nil {
 		return kit.ErrNotFound
 	}
-	out := map[string]any{"exportedAt": time.Now().UTC(), "schemaVersion": 1, "company": c.PublicExport()}
-	for _, t := range exportTables {
-		records, err := e.App.FindRecordsByFilter(t, "company = {:c}", "created", 0, 0, dbx.Params{"c": id})
-		if err != nil {
-			return err
-		}
-		rows := make([]map[string]any, len(records))
-		for i, r := range records {
-			rows[i] = r.PublicExport()
-		}
-		out[t] = rows
-	}
 	if err := kit.Audit(e.App, id, user.Id, "company.export", "companies", id, ""); err != nil {
 		return err
 	}
+	e.Response.Header().Set("Content-Type", "application/json")
 	e.Response.Header().Set("Content-Disposition", `attachment; filename="motortown-export.json"`)
-	return e.JSON(http.StatusOK, out)
+	e.Response.WriteHeader(http.StatusOK)
+	if err := writeExport(e.App, e.Response, c); err != nil {
+		// The answer has started. Breaking it off tells the client that it is incomplete.
+		e.App.Logger().Error("export failed", "company", id, "error", err.Error())
+		panic(http.ErrAbortHandler)
+	}
+	return nil
+}
+
+// writeExport writes page by page: the tracks of an active organization do not fit into
+// the memory of a small server at once.
+func writeExport(app core.App, w io.Writer, c *core.Record) error {
+	const page = 500
+	head, err := json.Marshal(c.PublicExport())
+	if err != nil {
+		return err
+	}
+	out := bufio.NewWriter(w)
+	fmt.Fprintf(out, `{"exportedAt":%q,"schemaVersion":1,"company":%s`, time.Now().UTC().Format(time.RFC3339), head)
+	for _, t := range exportTables {
+		fmt.Fprintf(out, `,%q:[`, t)
+		for n, last := 0, ""; ; {
+			records, err := app.FindRecordsByFilter(t, "company = {:c} && id > {:last}", "id", page, 0, dbx.Params{"c": c.Id, "last": last})
+			if err != nil {
+				return err
+			}
+			for _, r := range records {
+				row, err := json.Marshal(r.PublicExport())
+				if err != nil {
+					return err
+				}
+				if n > 0 {
+					out.WriteByte(',')
+				}
+				out.Write(row)
+				n, last = n+1, r.Id
+			}
+			if len(records) < page {
+				break
+			}
+		}
+		out.WriteByte(']')
+	}
+	out.WriteByte('}')
+	return out.Flush() // reports the first error of all writes
 }

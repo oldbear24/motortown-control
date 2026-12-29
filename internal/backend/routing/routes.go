@@ -89,6 +89,9 @@ func validateStops(stops []Stop) error {
 		if s.DwellSeconds < 0 || s.DwellSeconds > 86_400 || len(s.Label) > 80 || !slices.Contains(actions, s.Action) {
 			return kit.BadRequest("A stop has an invalid label, dwell time or action.")
 		}
+		if len(s.Cargo) > 64 || (s.Amount != nil && (math.IsNaN(*s.Amount) || *s.Amount <= 0 || *s.Amount > 1e6)) {
+			return kit.BadRequest("A stop has an invalid cargo or amount.")
+		}
 	}
 	return nil
 }
@@ -236,7 +239,7 @@ func saveRoute(e *core.RequestEvent) error {
 		for i, s := range in.Stops {
 			r := core.NewRecord(c)
 			r.Load(map[string]any{"company": in.Company, "route": route.Id, "order": i, "x": s.X, "y": s.Y, "label": s.Label,
-				"dwellSeconds": s.DwellSeconds, "action": s.Action, "point": s.Point})
+				"dwellSeconds": s.DwellSeconds, "action": s.Action, "point": s.Point, "cargo": s.Cargo, "amount": s.Amount})
 			if err := tx.Save(r); err != nil {
 				return err
 			}
@@ -244,7 +247,7 @@ func saveRoute(e *core.RequestEvent) error {
 		return nil
 	})
 	if err != nil {
-		return asClientError(err)
+		return AsClientError(err)
 	}
 	return e.JSON(http.StatusOK, map[string]string{"id": route.Id, "updated": route.GetString("updated")})
 }
@@ -299,13 +302,13 @@ func uploadGraph(e *core.RequestEvent) error {
 		return kit.Audit(tx, in.Company, user.Id, "route_graph.upload", "route_graphs", r.Id, "")
 	})
 	if err != nil {
-		return asClientError(err)
+		return AsClientError(err)
 	}
 	return e.JSON(http.StatusCreated, map[string]any{"id": r.Id, "nodes": r.GetInt("nodeCount"), "edges": r.GetInt("edgeCount")})
 }
 
-// asClientError converts validation errors of PocketBase hooks to the custom format.
-func asClientError(err error) error {
+// AsClientError converts validation errors of PocketBase hooks to the custom format.
+func AsClientError(err error) error {
 	if api, ok := err.(interface{ RawData() any }); ok && api != nil {
 		return kit.BadRequest(strings.TrimSpace(err.Error()))
 	}

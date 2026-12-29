@@ -4,10 +4,13 @@
 package store
 
 import (
+	"bytes"
+	"compress/gzip"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -26,6 +29,7 @@ import (
 const (
 	keepSamples = 30 * 24 * time.Hour // servers do not accept older drives by default
 	batchSize   = 150
+	tripVersion = 1 // increase it when trips keep more than before
 	schema      = `
 CREATE TABLE IF NOT EXISTS sessions (
 	id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, source TEXT NOT NULL, vehicle TEXT NOT NULL DEFAULT 'null',
@@ -39,7 +43,8 @@ CREATE TABLE IF NOT EXISTS samples (
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS trips (
 	session TEXT NOT NULL, idx INTEGER NOT NULL, started INTEGER NOT NULL, first_seq INTEGER NOT NULL, last_seq INTEGER NOT NULL,
-	active INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, track TEXT NOT NULL, PRIMARY KEY (session, idx)
+	active INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL, track BLOB NOT NULL, version INTEGER NOT NULL DEFAULT 0,
+	PRIMARY KEY (session, idx)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS trips_started ON trips (started);
 CREATE TABLE IF NOT EXISTS roads (
@@ -53,6 +58,7 @@ type Store struct {
 	mu       sync.Mutex
 	maxBytes int64
 	dropped  int64
+	buf      drive.Buffer
 }
 
 // Open creates or opens the database.
@@ -71,6 +77,10 @@ func Open(path string, maxBytes int64) (*Store, error) {
 		db.Close()
 		return nil, fmt.Errorf("the local database cannot be opened: %w", err)
 	}
+	if err := upgrade(db); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("the local database cannot be updated: %w", err)
+	}
 	s := &Store{db: db, maxBytes: maxBytes}
 	// Sessions that were open when the app was closed or crashed cannot continue.
 	if _, err := db.Exec(`UPDATE sessions SET ended = 1, dirty = 1 WHERE ended = 0`); err != nil {
@@ -78,6 +88,16 @@ func Open(path string, maxBytes int64) (*Store, error) {
 		return nil, err
 	}
 	return s, nil
+}
+
+// upgrade adds what databases of older versions do not have.
+func upgrade(db *sql.DB) error {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('trips') WHERE name = 'version'`).Scan(&n); err != nil || n > 0 {
+		return err
+	}
+	_, err := db.Exec(`ALTER TABLE trips ADD COLUMN version INTEGER NOT NULL DEFAULT 0`)
+	return err
 }
 
 // Close closes the database.
@@ -238,23 +258,16 @@ type Trip struct {
 	Vehicle   *protocol.VehicleRef `json:"vehicleRef"`
 	Source    string               `json:"source"`
 
-	DurationS         float64       `json:"durationS"`
-	MovingS           float64       `json:"movingS"`
-	DistanceM         *float64      `json:"distanceM"`
-	DistanceMethod    string        `json:"distanceMethod"`
-	MaxSpeedKmh       *float64      `json:"maxSpeedKmh"`
-	AvgMovingSpeedKmh *float64      `json:"avgMovingSpeedKmh"`
-	FuelUsedL         *float64      `json:"fuelUsedL"`
-	EnergyUsedKwh     *float64      `json:"energyUsedKwh"`
-	Quality           drive.Quality `json:"quality"`
-}
-
-// TrackPoint has the same form as the server's.
-type TrackPoint struct {
-	At       time.Time          `json:"at"`
-	Position *protocol.Position `json:"position"`
-	Metrics  map[string]any     `json:"metrics"`
-	Break    bool               `json:"break"`
+	DurationS         float64          `json:"durationS"`
+	MovingS           float64          `json:"movingS"`
+	DistanceM         *float64         `json:"distanceM"`
+	DistanceMethod    string           `json:"distanceMethod"`
+	MaxSpeedKmh       *float64         `json:"maxSpeedKmh"`
+	AvgMovingSpeedKmh *float64         `json:"avgMovingSpeedKmh"`
+	FuelUsedL         *float64         `json:"fuelUsedL"`
+	EnergyUsedKwh     *float64         `json:"energyUsedKwh"`
+	Quality           drive.Quality    `json:"quality"`
+	Condition         *drive.Condition `json:"condition"`
 }
 
 // Process calculates trips and roads from new samples and applies the limits.
@@ -277,14 +290,17 @@ func (s *Store) Process(now time.Time) error {
 		return err
 	}
 	for _, id := range ids {
-		if err := s.tx(func(tx *sql.Tx) error { return processSession(tx, id) }); err != nil {
+		if err := s.tx(func(tx *sql.Tx) error { return s.processSession(tx, id) }); err != nil {
 			return fmt.Errorf("session %s: %w", id, err)
 		}
+	}
+	if err := s.refresh(); err != nil {
+		return err
 	}
 	return s.limit(now)
 }
 
-func processSession(tx *sql.Tx, id string) error {
+func (s *Store) processSession(tx *sql.Tx, id string) error {
 	var ended bool
 	var drawn, from int64
 	var source, vehicle string
@@ -305,25 +321,30 @@ func processSession(tx *sql.Tx, id string) error {
 	default:
 		from, base = last+1, idx+1
 	}
-	pts, err := points(tx, id, from)
+	pts, err := s.buf.Points(id, from, func(next int64) ([]drive.Point, error) { return points(tx, id, next, math.MaxInt64) })
 	if err != nil {
 		return err
 	}
 	trips := drive.Compute(pts, !ended)
 	for i, t := range trips {
 		path := pts[t.First : t.Last+1]
-		data, err := json.Marshal(Trip{StartedAt: path[0].At, EndedAt: path[len(path)-1].At, DurationS: t.DurationS, MovingS: t.MovingS, DistanceM: t.DistanceM,
-			DistanceMethod: t.DistanceMethod, MaxSpeedKmh: t.MaxSpeedKmh, AvgMovingSpeedKmh: t.AvgMovingKmh, FuelUsedL: t.FuelUsedL, EnergyUsedKwh: t.EnergyUsedKwh, Quality: t.Quality})
+		data, err := summary(&t, path)
 		if err != nil {
 			return err
 		}
-		track, err := json.Marshal(trackOf(path, !t.Active))
-		if err != nil {
-			return err
+		track := []byte{} // the track of an open trip is read from its samples
+		if !t.Active {
+			full, err := points(tx, id, path[0].Seq, path[len(path)-1].Seq) // with all values
+			if err != nil {
+				return err
+			}
+			if track, err = pack(full); err != nil {
+				return err
+			}
 		}
-		if _, err := tx.Exec(`INSERT INTO trips (session, idx, started, first_seq, last_seq, active, data, track) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-			ON CONFLICT (session, idx) DO UPDATE SET last_seq = excluded.last_seq, active = excluded.active, data = excluded.data, track = excluded.track`,
-			id, base+i, path[0].At.UnixMilli(), path[0].Seq, path[len(path)-1].Seq, t.Active, string(data), string(track)); err != nil {
+		if _, err := tx.Exec(`INSERT INTO trips (session, idx, started, first_seq, last_seq, active, data, track, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+			ON CONFLICT (session, idx) DO UPDATE SET last_seq = excluded.last_seq, active = excluded.active, data = excluded.data, track = excluded.track, version = excluded.version`,
+			id, base+i, path[0].At.UnixMilli(), path[0].Seq, path[len(path)-1].Seq, t.Active, data, track, tripVersion); err != nil {
 			return err
 		}
 		for len(path) > 1 && path[1].Seq <= drawn {
@@ -336,44 +357,120 @@ func processSession(tx *sql.Tx, id string) error {
 		}
 		drawn = max(drawn, path[len(path)-1].Seq)
 	}
-	_, err = tx.Exec(`UPDATE sessions SET dirty = 0, drawn = ? WHERE id = ?`, drawn, id)
-	return err
+	if _, err = tx.Exec(`UPDATE sessions SET dirty = 0, drawn = ? WHERE id = ?`, drawn, id); err != nil {
+		return err
+	}
+	if ended {
+		s.buf.Drop(id)
+	} else {
+		s.buf.Keep(id, from, pts, len(pts))
+	}
+	return nil
 }
 
-func points(tx *sql.Tx, session string, from int64) ([]drive.Point, error) {
-	rows, err := tx.Query(`SELECT at, data FROM samples WHERE session = ? AND seq >= ? ORDER BY seq`, session, from)
+type querier interface {
+	Query(query string, args ...any) (*sql.Rows, error)
+}
+
+func points(q querier, session string, from, to int64) ([]drive.Point, error) {
+	rows, err := q.Query(`SELECT seq, at, data FROM samples WHERE session = ? AND seq BETWEEN ? AND ? ORDER BY seq`, session, from, to)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	var pts []drive.Point
 	for rows.Next() {
-		var at int64
-		var data string
-		var sample protocol.Sample
-		if err := rows.Scan(&at, &data); err != nil {
+		var seq, at int64
+		var data []byte
+		if err := rows.Scan(&seq, &at, &data); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(data), &sample); err != nil {
+		p, err := drive.Decode(seq, time.UnixMilli(at).UTC(), data)
+		if err != nil {
 			return nil, err
 		}
-		pts = append(pts, drive.FromSample(&sample, time.UnixMilli(at).UTC()))
+		pts = append(pts, p)
 	}
 	return pts, rows.Err()
 }
 
-func trackOf(path []drive.Point, final bool) []TrackPoint {
-	down := drive.Downsample(path, final)
-	out := make([]TrackPoint, len(down))
-	for i := range down {
-		p := &down[i]
-		out[i] = TrackPoint{At: p.At, Position: p.Pos, Metrics: p.TrackMetrics()}
-		if i > 0 {
-			q, dt := &down[i-1], p.At.Sub(down[i-1].At).Seconds()
-			out[i].Break = p.Pos == nil || q.Pos == nil || dt > 60 || drive.Distance(p.Pos, q.Pos) > 140*max(dt, 1)
-		}
+// pack stores a completed track. All values of a long drive are several megabytes of
+// text, which shrink to a tenth.
+func pack(path []drive.Point) ([]byte, error) {
+	track, err := drive.Track(drive.Downsample(path, true))
+	if err != nil {
+		return nil, err
 	}
-	return out
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	if err := errors.Join(json.NewEncoder(w).Encode(track), w.Close()); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// unpack also reads the plain text of version 0.2.
+func unpack(raw []byte) (track []drive.TrackPoint, err error) {
+	if len(raw) > 2 && raw[0] == 0x1f && raw[1] == 0x8b {
+		r, err := gzip.NewReader(bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
+		}
+		err = json.NewDecoder(r).Decode(&track)
+		return track, err
+	}
+	err = json.Unmarshal(raw, &track)
+	return track, err
+}
+
+func summary(t *drive.Trip, path []drive.Point) (string, error) {
+	data, err := json.Marshal(Trip{StartedAt: path[0].At, EndedAt: path[len(path)-1].At, DurationS: t.DurationS, MovingS: t.MovingS, DistanceM: t.DistanceM,
+		DistanceMethod: t.DistanceMethod, MaxSpeedKmh: t.MaxSpeedKmh, AvgMovingSpeedKmh: t.AvgMovingKmh, FuelUsedL: t.FuelUsedL, EnergyUsedKwh: t.EnergyUsedKwh,
+		Quality: t.Quality, Condition: t.Condition})
+	return string(data), err
+}
+
+// refresh calculates trips of older versions again while their samples exist, so that
+// they get the values which that version did not keep. Few at a time: driving goes first.
+func (s *Store) refresh() error {
+	return s.tx(func(tx *sql.Tx) error {
+		for range 5 {
+			var session string
+			var idx int
+			var first, last int64
+			switch err := tx.QueryRow(`SELECT t.session, t.idx, t.first_seq, t.last_seq FROM trips t JOIN sessions s ON s.id = t.session
+				WHERE t.version < ? AND t.active = 0 AND t.hidden = 0 AND s.purged = 0 ORDER BY t.started DESC LIMIT 1`, tripVersion).Scan(&session, &idx, &first, &last); {
+			case errors.Is(err, sql.ErrNoRows):
+				return nil
+			case err != nil:
+				return err
+			}
+			path, err := points(tx, session, first, last)
+			if err != nil {
+				return err
+			}
+			// Without all samples the stored result is the better one.
+			if len(path) < 2 || path[0].Seq != first || path[len(path)-1].Seq != last {
+				if _, err := tx.Exec(`UPDATE trips SET version = ? WHERE session = ? AND idx = ?`, tripVersion, session, idx); err != nil {
+					return err
+				}
+				continue
+			}
+			t := drive.Measure(path)
+			data, err := summary(&t, path)
+			if err != nil {
+				return err
+			}
+			track, err := pack(path)
+			if err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE trips SET data = ?, track = ?, version = ? WHERE session = ? AND idx = ?`, data, track, tripVersion, session, idx); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func tripID(session string, idx int) string { return fmt.Sprintf("%s.%d", session, idx) }
@@ -418,19 +515,33 @@ func (s *Store) Trips(limit int) ([]Trip, error) {
 // ErrNotFound means that a trip does not exist.
 var ErrNotFound = errors.New("this trip does not exist")
 
-// Track returns the stored track as JSON.
-func (s *Store) Track(id string) (json.RawMessage, error) {
+// Track returns the track of a trip.
+func (s *Store) Track(id string) ([]drive.TrackPoint, error) {
 	session, idx, err := parseTripID(id)
 	if err != nil {
 		return nil, ErrNotFound
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var track string
-	if err := s.db.QueryRow(`SELECT track FROM trips WHERE session = ? AND idx = ? AND hidden = 0`, session, idx).Scan(&track); err != nil {
+	var raw []byte
+	var active bool
+	var first, last int64
+	if err := s.db.QueryRow(`SELECT track, active, first_seq, last_seq FROM trips WHERE session = ? AND idx = ? AND hidden = 0`, session, idx).Scan(&raw, &active, &first, &last); err != nil {
 		return nil, ErrNotFound
 	}
-	return json.RawMessage(track), nil
+	var track []drive.TrackPoint
+	if active {
+		path, err := points(s.db, session, first, last)
+		if err != nil {
+			return nil, err
+		}
+		if track, err = drive.Track(drive.Downsample(path, true)); err != nil {
+			return nil, err
+		}
+	} else if track, err = unpack(raw); err != nil {
+		return nil, err
+	}
+	return drive.Finish(track, drive.MaxTrackPoints), nil
 }
 
 // DeleteTrip removes a trip from this PC. A drive without other trips is not uploaded any

@@ -31,7 +31,13 @@ Open **Connection**, enter the address of the website and choose **Sign in with 
 Discord, choose or create an organization and select **Connect this PC**. The app never sees your password.
 
 If you keep **Also send my earlier trips** selected, drives of the last 30 days are uploaded as well. Without a connection to the
-server, the app keeps recording and catches up later. **Disconnect** returns to recording on this PC only.
+server, the app keeps recording and catches up later. The map of the organization is copied to your PC. **Disconnect** returns to recording on
+this PC only and removes that copy.
+
+## Looking things up
+
+**Driving → All values from the game** lists everything the game sends. **Trips** shows charts for every subject, for example the wear and temperature of
+each tyre, and with the slider everything at one moment. **Condition** follows tyre wear and engine damage over all your trips.
 
 ## If nothing appears
 
@@ -50,7 +56,7 @@ Everything is stored in `%LOCALAPPDATA%\MotorTownFleetAgent`. Without a connecti
 one sample per second with the values listed in [telemetry-protocol.md](telemetry-protocol.md); your money balance is left out unless
 you turn it on. The access key is encrypted for your Windows user. The app does not read or change the game, its files or its memory.
 
-Detailed samples are kept for 30 days or up to 500 MB (about 100 hours); trips, tracks and the map stay until you delete them.
+Detailed samples are kept for 30 days or up to 500 MB (about 50 hours of driving); trips, tracks and the map stay until you delete them.
 
 ## Coming from agent 0.1.0
 

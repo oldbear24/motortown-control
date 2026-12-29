@@ -6,6 +6,7 @@ import { useCollection, useNow } from "../../lib/data";
 import { age, distance, withUnit } from "../../lib/format";
 import { ageSeconds, describe, freshness } from "../../lib/freshness";
 import type { LiveState, Vehicle } from "../../types";
+import { recipeText, useEconomy } from "../production/economy";
 import { WorldMapView, useWorldMap } from "./WorldMapView";
 import { useMapLayers } from "./useMapLayers";
 import type { VehicleMarker } from "./worldMap";
@@ -15,10 +16,13 @@ export default function MapPage() {
   const [map, setMap] = useWorldMap();
   const live = useCollection<LiveState>("live_vehicle_states", company.id);
   const vehicles = useCollection<Vehicle>("vehicles", company.id);
-  const [show, setShow] = useState({ places: true, roads: true, old: true });
+  const [show, setShow] = useState({ places: true, roads: true, old: true, sites: false });
   const [follow, setFollow] = useState("");
   const now = useNow();
   const layers = useMapLayers(map, show);
+  const { economy } = useEconomy(company.id);
+  const sites = useMemo(() => (economy ? [...economy.sites.values()].map((s) => ({ x: s.x, y: s.y, title: s.name, lines: (s.recipes ?? []).slice(0, 6).map((r) => recipeText(economy, r)) })) : []), [economy]);
+  useEffect(() => map?.setSites(show.sites ? sites : []), [map, sites, show.sites]);
   useEffect(() => {
     document.title = "Map – Motor Town Fleet";
   }, []);
@@ -101,6 +105,7 @@ export default function MapPage() {
           </div>
           <Check label="Places" checked={show.places} onChange={(places) => setShow({ ...show, places })} />
           <Check label="Roads" checked={show.roads} onChange={(roads) => setShow({ ...show, roads })} />
+          {sites.length > 0 && <Check label={`Production sites (${sites.length})`} checked={show.sites} onChange={(on) => setShow({ ...show, sites: on })} />}
           <Check label="Last known positions" checked={show.old} onChange={(old) => setShow({ ...show, old })} />
           {!membership.shareLocation && <p className="text-sm text-soft">Your own position is hidden. Change this under Organization.</p>}
           <p className="text-sm text-soft">Company AI drivers are not on the map: the game does not provide their position. They are listed under Fleet.</p>

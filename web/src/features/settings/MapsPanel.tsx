@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useApp } from "../../app/context";
 import { Button, Dialog, Input, Panel, Table, useFeedback } from "../../components/ui";
-import { call, pb } from "../../lib/api";
+import { call, pb, query } from "../../lib/api";
 import { useCollection } from "../../lib/data";
 import { num } from "../../lib/format";
-import type { ControlPoint, LiveState, MapDataset, RouteGraph } from "../../types";
+import type { ControlPoint, LiveState, MapDataset, RouteGraph, World } from "../../types";
 
 const calibration = { "": "Not calibrated", none: "Not calibrated", approximate: "Approximate, accuracy unknown", validated: "Checked" };
 
@@ -15,6 +15,9 @@ export function MapsPanel() {
   const client = useQueryClient();
   const maps = useCollection<MapDataset>("map_datasets", company.id);
   const graphs = useCollection<RouteGraph>("route_graphs", company.id);
+  const worlds = useCollection<World>("worlds", company.id, { live: false });
+  const worldFile = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState(false);
   const [adding, setAdding] = useState<"map" | "roads" | null>(null);
   const [calibrating, setCalibrating] = useState<MapDataset | null>(null);
   const done = () => {
@@ -32,6 +35,19 @@ export function MapsPanel() {
       fail(e);
     }
   };
+  const importWorld = async (file: File | undefined) => {
+    if (!file) return;
+    setImporting(true);
+    try {
+      const r = await call<{ name: string; images: number; sites: number }>("POST", `/worlds/import${query({ company: company.id })}`, file);
+      say(`${r.name} imported: ${num(r.images)} map images and ${num(r.sites)} production sites`);
+      done();
+    } catch (e) {
+      fail(e);
+    }
+    setImporting(false);
+    if (worldFile.current) worldFile.current.value = "";
+  };
   const remove = async (collection: string, id: string, name: string) => {
     if (!(await confirm({ title: `Delete ${name}?`, body: "Routes stay, but may lose their road distances.", action: "Delete" }))) return;
     try {
@@ -44,17 +60,26 @@ export function MapsPanel() {
   };
   return (
     <div id="maps">
-      <Panel title="Maps and roads" actions={can.manage && <div className="flex gap-2"><Button onClick={() => setAdding("map")}>Add map image</Button><Button onClick={() => setAdding("roads")}>Add roads</Button></div>}>
-        <p className="text-soft">Roads appear on the map by themselves as your members drive them. You can add map images as well, also several that show different parts: calibrated images are shown together. Use only images and road data that you made or are allowed to use.</p>
+      <Panel title="Maps and roads" actions={can.manage && <div className="flex flex-wrap gap-2"><input ref={worldFile} type="file" accept=".zip,application/zip" aria-label="World file" className="sr-only" tabIndex={-1} onChange={(e) => void importWorld(e.target.files?.[0])} /><Button tone="primary" busy={importing} onClick={() => worldFile.current?.click()}>Import world file</Button><Button onClick={() => setAdding("map")}>Add map image</Button><Button onClick={() => setAdding("roads")}>Add roads</Button></div>}>
+        <p className="text-soft">Roads appear on the map by themselves as your members drive them. A world file adds the map, all production sites and bus stops in one step. You can add single map images as well: calibrated images are shown together. Use only images and road data that you made or are allowed to use.</p>
         {can.manage && (
           <Button tone="remove" className="mt-1 px-0" onClick={() => void clearDriven()}>
             Clear the driven roads
           </Button>
         )}
-        {(!!maps.data?.length || !!graphs.data?.length) && (
+        {(!!maps.data?.length || !!graphs.data?.length || !!worlds.data?.length) && (
           <div className="mt-3">
             <Table caption="Maps and roads" head={["Name", "Kind", "Source and license", "Accuracy", ""]}>
-              {maps.data?.map((m) => (
+              {worlds.data?.map((w) => (
+                <tr key={w.id}>
+                  <td><strong>{w.name}</strong>{w.version && <span className="block text-sm text-soft">Version {w.version}</span>}</td>
+                  <td>World</td>
+                  <td>{w.source}, {w.license}</td>
+                  <td>{num(maps.data?.filter((m) => m.world === w.id).length ?? 0)} map images, {num(w.siteCount)} sites, {num(w.cargoCount)} kinds of cargo</td>
+                  <td className="text-right">{can.manage && <Button tone="remove" onClick={() => void remove("worlds", w.id, w.name)}>Delete</Button>}</td>
+                </tr>
+              ))}
+              {maps.data?.filter((m) => !m.world).map((m) => (
                 <tr key={m.id}>
                   <td><strong>{m.name}</strong></td>
                   <td>Image</td>

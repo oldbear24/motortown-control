@@ -183,3 +183,133 @@ func TestDownsampleGrowsMonotonically(t *testing.T) {
 		t.Fatalf("unexpected result: %d points", len(long))
 	}
 }
+
+func TestStandingStillIsKeptToo(t *testing.T) {
+	pts := drive(1, 300, t0, 0, 0)
+	if n := len(Downsample(pts, false)); n != 10 {
+		t.Fatalf("%d points in 5 minutes", n)
+	}
+	track := make([]TrackPoint, 0, 10)
+	for _, p := range Downsample(pts, false) {
+		track = append(track, TrackPoint{At: p.At, Position: p.Pos})
+	}
+	for i, p := range Finish(track, 100) {
+		if p.Break {
+			t.Fatalf("standing is not a gap (point %d)", i)
+		}
+	}
+}
+
+func TestFinishKeepsBreaks(t *testing.T) {
+	track := make([]TrackPoint, 1000)
+	for i := range track {
+		at := t0.Add(time.Duration(i) * 5 * time.Second)
+		if i >= 503 {
+			at = at.Add(time.Hour)
+		}
+		track[i] = TrackPoint{At: at, Position: &protocol.Position{X: float64(i) * 50}}
+	}
+	got := Finish(track, 100)
+	breaks := 0
+	for _, p := range got {
+		if p.Break {
+			breaks++
+		}
+	}
+	if len(got) > 101 || breaks != 1 || !got[len(got)-1].At.Equal(track[999].At) {
+		t.Fatalf("%d points, %d breaks", len(got), breaks)
+	}
+}
+
+func TestDecodeKeepsUnknownValuesUnknown(t *testing.T) {
+	p, err := Decode(7, t0, []byte(`{"sequence":7,"capturedAt":"2026-12-28T15:00:00Z","source":"native_udp","position":null,"speedKmh":null,"engineOverheated":null,"horn":true,"vehicleRef":{"name":"x"},"motion":{"yawRate":2}}`))
+	if err != nil || p.Pos != nil || p.SpeedKmh != nil || p.Overheated || p.Seq != 7 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if m, err := p.Metrics(); err != nil || string(m) != `{"horn":true,"motion":{"yawRate":2}}` {
+		t.Fatalf("%s %v", m, err)
+	}
+	if c := condition([]Point{p, p}); c != nil {
+		t.Fatalf("nothing is known about the condition: %+v", c)
+	}
+	var none *Condition
+	if a, b := none.WorstTire(); a != nil || b != nil {
+		t.Fatal("unknown wear")
+	}
+}
+
+// The line on the map has to follow the road, although values are kept only every 5 seconds.
+func TestTrackFollowsTheRoad(t *testing.T) {
+	pts := drive(1, 61, t0, 0, 36)
+	for i := range pts { // a bend with a radius of 50 m
+		a := float64(i) * 10 / 50
+		pts[i].Pos = &protocol.Position{X: 50 * math.Cos(a), Y: 50 * math.Sin(a)}
+		pts[i].Data = []byte(`{}`)
+	}
+	track, err := Track(Downsample(pts, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, most := range []int{100, 4} {
+		n := 0
+		for i, p := range Finish(append([]TrackPoint(nil), track...), most) {
+			if p.Break {
+				t.Fatalf("break at %d", i)
+			}
+			n += 1 + len(p.Via)
+		}
+		if n != 61 {
+			t.Fatalf("%d of 61 positions with at most %d points", n, most)
+		}
+	}
+}
+
+// Calculating step by step has to give the same as reading everything at once.
+func TestBufferLoadsOnlyNewPoints(t *testing.T) {
+	all := append(drive(1, 60, t0, 0, 72), drive(61, 90, t0.Add(10*time.Minute), 1200, 54)...)
+	for i := range all {
+		all[i].Data = []byte(`{}`)
+	}
+	var b Buffer
+	loaded := 0
+	from, upTo := int64(0), 0
+	load := func(next int64) ([]Point, error) {
+		var out []Point
+		for _, p := range all[:upTo] {
+			if p.Seq >= next {
+				out = append(out, p)
+			}
+		}
+		loaded += len(out)
+		return out, nil
+	}
+	for upTo = 10; upTo <= len(all); upTo += 10 {
+		pts, err := b.Points("s", from, load)
+		if err != nil || pts[len(pts)-1].Seq != all[upTo-1].Seq {
+			t.Fatalf("%d points, %v", len(pts), err)
+		}
+		trips := Compute(pts, true)
+		if n := len(trips); n > 0 {
+			from = pts[trips[n-1].First].Seq
+			b.Keep("s", from, pts, trips[n-1].Last)
+		} else {
+			b.Keep("s", from, pts, 0)
+		}
+	}
+	upTo = len(all)
+	pts, _ := b.Points("s", from, load)
+	if loaded != len(all) {
+		t.Fatalf("%d points were loaded for %d", loaded, len(all))
+	}
+	want := Compute(all, true)[1]
+	if got := one(t, Compute(pts, true)); *got.DistanceM != *want.DistanceM || got.DurationS != want.DurationS {
+		t.Fatalf("%+v, want %+v", got, want)
+	}
+	if pts[0].Data != nil || pts[len(pts)-1].Data == nil {
+		t.Fatal("only samples that are still needed are kept")
+	}
+	b.Drop("s")
+	if pts, _ := b.Points("s", 1, load); len(pts) != len(all) {
+		t.Fatalf("%d points after dropping", len(pts))
+	}
+}

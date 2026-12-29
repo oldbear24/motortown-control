@@ -24,6 +24,20 @@ func RegisterTeam(se *core.ServeEvent, agents *pairing.Service) {
 		}
 		return team(e, a)
 	})).BindFunc(kit.NoActivityLog())
+	g.GET("/agents/maps", kit.Handle(func(e *core.RequestEvent) error {
+		a, err := agents.Authenticate(e)
+		if err != nil {
+			return err
+		}
+		return agentMaps(e, a)
+	})).BindFunc(kit.NoActivityLog())
+	g.GET("/agents/maps/{id}", kit.Handle(func(e *core.RequestEvent) error {
+		a, err := agents.Authenticate(e)
+		if err != nil {
+			return err
+		}
+		return agentMapFile(e, a)
+	})).BindFunc(kit.NoActivityLog())
 	roads := g.GET("/agents/driven", kit.Handle(func(e *core.RequestEvent) error {
 		a, err := agents.Authenticate(e)
 		if err != nil {

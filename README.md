@@ -2,10 +2,10 @@
 
 A companion for **Motor Town: Behind The Wheel** in two parts:
 
-- A **Windows app** that shows your speed, engine, coolant temperature, fuel, tyres and more, records your trips and draws a map of the
-  roads you drive. It works offline and needs no account.
+- A **Windows app** that shows your speed, engine, coolant temperature, fuel, tyres and more, records your trips with every value of the game, follows tyre wear and draws a map
+  of the roads you drive. It works offline and needs no account.
 - A **website** for you and your friends, on your own server. Create an organization, invite people and see each other live on the map.
-  Plan routes and compare trips. It works on public multiplayer servers without any server access.
+  Plan routes, look up production chains and compare trips. It works on public multiplayer servers without any server access.
 
 ![Shared live map](docs/images/map.png)
 
@@ -53,13 +53,14 @@ the app**; nothing is read from the game server, and everybody can hide their ow
 
 | | |
 |---|---|
-| Position, speed, engine, coolant temperature, fuel, tyres, brakes, weights, trailers, weather, race times | Yes, for the vehicle a member is driving |
+| Every value of the game's telemetry, live and in the history: position, engine, fuel, tyres, brakes, weights, weather, race times and more | Yes, for the vehicle a member is driving |
+| Production chains and cargo routes | With a world file that you import; prices and stocks are not in the telemetry |
 | Other members on the map | Yes, if they run the app and share their position |
 | **Company AI drivers: live position, status, fuel, income** | **No.** The game does not currently provide this through verified supported sources. You can manage AI vehicles and note what you see in the game |
 | Players outside your organization | No, by design |
 | Income of a trip | Entered by hand; the game reports no payment events |
 | Road distances | Only with road data you import; otherwise straight lines, labelled as such |
-| Map of the game world | Draws itself from the roads you drive. The game's own map is not included; you can add images that you may use |
+| Map of the game world | Draws itself from the roads you drive. The game's own map is not included; you can import images or a [world file](docs/map-import.md#world-file) that you may use |
 
 Details and evidence: [capability matrix](docs/multiplayer-capabilities.md).
 

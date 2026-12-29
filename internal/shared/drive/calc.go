@@ -3,6 +3,7 @@
 package drive
 
 import (
+	"encoding/json"
 	"math"
 	"time"
 
@@ -16,28 +17,56 @@ type Point struct {
 	At         time.Time
 	Pos        *protocol.Position
 	SpeedKmh   *float64
-	RPM        *float64
 	FuelL      *float64
-	FuelPct    *float64
 	EnergyKwh  *float64
 	OdometerKm *float64
 	Money      *int64
 	CoolantC   *float64
-	Overheated *bool
+	PowerKw    *float64
+	Damage     *float64 // of the engine
+	Overheated bool
 	Paused     bool
+	Wheels     []Wheel
+
+	// Via is filled in by Downsample.
+	Via [][2]float64
+	// Data is the complete sample. It is kept as text because only few points become part
+	// of a track.
+	Data []byte
 }
 
-// FromSample extracts what the calculation needs.
-func FromSample(s *protocol.Sample, at time.Time) Point {
-	return Point{Seq: s.Sequence, At: at, Pos: s.Position, SpeedKmh: s.SpeedKmh, RPM: s.RPM, FuelL: s.FuelL, FuelPct: s.FuelPercent,
-		EnergyKwh: s.EnergyKwh, OdometerKm: s.OdometerKm, Money: s.MoneyBalance, CoolantC: s.CoolantTempC,
-		Overheated: s.EngineOverheated, Paused: s.Paused != nil && *s.Paused}
+// Wheel is what is followed over a trip.
+type Wheel struct {
+	ForwardM   float64 `json:"f"`
+	RightM     float64 `json:"r"`
+	TireTempC  float64 `json:"tire"`
+	BrakeTempC float64 `json:"brake"`
+	Damage     float64 `json:"damage"`
 }
 
-// TrackMetrics are the values stored with a point of a track.
-func (p *Point) TrackMetrics() map[string]any {
-	return map[string]any{"speedKmh": p.SpeedKmh, "rpm": p.RPM, "fuelL": p.FuelL, "fuelPercent": p.FuelPct, "energyKwh": p.EnergyKwh,
-		"coolantTempC": p.CoolantC, "engineOverheated": p.Overheated, "paused": p.Paused}
+// Decode reads a stored sample. Decoding only the values that the calculation needs keeps
+// long drives cheap, because an open trip is calculated again and again.
+func Decode(seq int64, at time.Time, data []byte) (Point, error) {
+	var s struct {
+		Position         *protocol.Position `json:"position"`
+		SpeedKmh         *float64           `json:"speedKmh"`
+		FuelL            *float64           `json:"fuelL"`
+		EnergyKwh        *float64           `json:"energyKwh"`
+		OdometerKm       *float64           `json:"odometerKm"`
+		MoneyBalance     *int64             `json:"moneyBalance"`
+		CoolantTempC     *float64           `json:"coolantTempC"`
+		PowerKw          *float64           `json:"powerKw"`
+		EngineDamage     *float64           `json:"engineDamage"`
+		EngineOverheated bool               `json:"engineOverheated"`
+		Paused           bool               `json:"paused"`
+		Wheels           []Wheel            `json:"wheels"`
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		return Point{}, err
+	}
+	return Point{Seq: seq, At: at, Pos: s.Position, SpeedKmh: s.SpeedKmh, FuelL: s.FuelL, EnergyKwh: s.EnergyKwh, OdometerKm: s.OdometerKm,
+		Money: s.MoneyBalance, CoolantC: s.CoolantTempC, PowerKw: s.PowerKw, Damage: s.EngineDamage, Overheated: s.EngineOverheated,
+		Paused: s.Paused, Wheels: s.Wheels, Data: data}, nil
 }
 
 // Rules of the calculation. They are constants so that a trip can be reproduced.
@@ -78,6 +107,7 @@ type Trip struct {
 	EnergyUsedKwh  *float64
 	BalanceChange  *int64
 	Quality        Quality
+	Condition      *Condition
 }
 
 // Distance is the straight distance in metres.
@@ -146,7 +176,7 @@ func Compute(pts []Point, sessionOpen bool) []Trip {
 	}
 	var out []Trip
 	for n, sp := range spans {
-		t := measure(pts[sp.first : sp.last+1])
+		t := Measure(pts[sp.first : sp.last+1])
 		t.First, t.Last = sp.first, sp.last
 		t.Active = sessionOpen && n == cur
 		if t.DistanceM != nil && *t.DistanceM >= minDistanceM {
@@ -156,7 +186,8 @@ func Compute(pts []Point, sessionOpen bool) []Trip {
 	return out
 }
 
-func measure(pts []Point) Trip {
+// Measure calculates one trip from its points.
+func Measure(pts []Point) Trip {
 	var t Trip
 	t.DurationS = pts[len(pts)-1].At.Sub(pts[0].At).Seconds()
 	var posM, odoM, speedM, posT, odoT, speedT, active, fuel, energy float64
@@ -241,6 +272,7 @@ func measure(pts []Point) Trip {
 	if a, b := pts[0].Money, pts[len(pts)-1].Money; a != nil && b != nil {
 		t.BalanceChange = protocol.Ptr(*b - *a)
 	}
+	t.Condition = condition(pts)
 	return t
 }
 
@@ -259,28 +291,4 @@ func consumption(before, after, dt float64, q *Quality) float64 {
 		return 0
 	}
 	return d
-}
-
-// Downsample keeps the points that describe a track: the first, the last when final is
-// set, and points at least 5 seconds and 5 metres apart. Results for a growing input only
-// ever get longer, so stored breadcrumbs stay valid.
-func Downsample(pts []Point, final bool) []Point {
-	const every, minMove = 5 * time.Second, 5.0
-	var out []Point
-	for i := range pts {
-		if len(out) > 0 {
-			last := &out[len(out)-1]
-			if pts[i].At.Sub(last.At) < every {
-				continue
-			}
-			if pts[i].Pos != nil && last.Pos != nil && Distance(pts[i].Pos, last.Pos) < minMove {
-				continue
-			}
-		}
-		out = append(out, pts[i])
-	}
-	if n := len(pts); final && n > 0 && out[len(out)-1].Seq != pts[n-1].Seq {
-		out = append(out, pts[n-1])
-	}
-	return out
 }

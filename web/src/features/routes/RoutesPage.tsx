@@ -6,10 +6,10 @@ import { Button, Check, Empty, Loaded, Page, Panel, Table, useFeedback } from ".
 import { call, pb } from "../../lib/api";
 import { useCollection } from "../../lib/data";
 import { UNAVAILABLE, distance, num } from "../../lib/format";
-import type { Preview, Route, RouteStop, Vehicle } from "../../types";
+import type { Preview, Route, RouteStop, Stop, Vehicle } from "../../types";
 import { routeTypes, statusNames } from "./RouteEditorPage";
 
-export const cleanStop = ({ x, y, label, dwellSeconds, action, point }: RouteStop) => ({ x, y, label, dwellSeconds, action, point });
+export const cleanStop = ({ x, y, label, dwellSeconds, action, point, cargo, amount }: RouteStop): Stop => ({ x, y, label, dwellSeconds, action, point, cargo, amount });
 
 export default function RoutesPage() {
   const { company, can } = useApp();

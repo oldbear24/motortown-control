@@ -41,6 +41,8 @@ const (
 	FlagPaused    = 1 << 0
 	FlagInVehicle = 1 << 1
 	FlagHeadlight = 1 << 3
+	FlagABS       = 1 << 4 // from v1.1 on
+	FlagTraction  = 1 << 5
 	FlagCruise    = 1 << 6
 )
 
@@ -48,12 +50,23 @@ const (
 const (
 	Flag2Autopilot       = 1 << 0
 	Flag2AIDriving       = 1 << 1
-	Flag2Ignition        = 1 << 3
-	Flag2HighBeam        = 1 << 7
-	Flag2ParkingBrake    = 1 << 10
-	Flag2LimiterActive   = 1 << 12
 	Flag2Overheated      = 1 << 2
+	Flag2Ignition        = 1 << 3
+	Flag2RevLimiter      = 1 << 4
+	Flag2Shifting        = 1 << 5
+	Flag2AutoShift       = 1 << 6
+	Flag2HighBeam        = 1 << 7
+	Flag2BrakeLights     = 1 << 8
+	Flag2Horn            = 1 << 9
+	Flag2ParkingBrake    = 1 << 10
+	Flag2WrongWay        = 1 << 11
+	Flag2LimiterActive   = 1 << 12
 	Flag2TrailerAttached = 1 << 13
+	Flag2InEvent         = 1 << 14
+	Flag2Finished        = 1 << 15
+	Flag2Disqualified    = 1 << 16
+	Flag2Police          = 1 << 17
+	Flag2Suspect         = 1 << 18
 )
 
 // Fuel types of the v1.1 block.

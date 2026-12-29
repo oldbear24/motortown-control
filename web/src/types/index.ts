@@ -83,6 +83,43 @@ export interface Metrics {
   timeOfDayH?: number;
   race?: Race;
   wheels?: Wheel[];
+  // Since version 0.3 of the app.
+  transmission?: string;
+  fuelType?: string;
+  autopilotMode?: string;
+  autopilotMaxKmh?: number;
+  forwardGears?: number;
+  reverseGears?: number;
+  gearRatio?: number;
+  fuelEconomyKpl?: number;
+  energyCapacityKwh?: number;
+  vehicleWeightKg?: number;
+  wheelCount?: number;
+  abs?: boolean;
+  tractionControl?: boolean;
+  revLimiter?: boolean;
+  shifting?: boolean;
+  autoShift?: boolean;
+  brakeLights?: boolean;
+  horn?: boolean;
+  wrongWay?: boolean;
+  trailerAttached?: boolean;
+  police?: boolean;
+  suspect?: boolean;
+  motion?: Motion;
+}
+/** Seen from the vehicle: metres, degrees and seconds. */
+export interface Motion {
+  forward: number;
+  right: number;
+  up: number;
+  accelRight: number;
+  accelUp: number;
+  pitch: number;
+  roll: number;
+  pitchRate: number;
+  rollRate: number;
+  yawRate: number;
 }
 export interface Wheel {
   f: number;
@@ -90,7 +127,14 @@ export interface Wheel {
   tire: number;
   brake: number;
   damage: number;
+  /** Absent while the wheel is in the air. */
   surface?: string;
+  spin?: number;
+  slip?: number;
+  slipDeg?: number;
+  susp?: number;
+  suspM?: number;
+  loadN?: number;
 }
 export interface Race {
   kind: string;
@@ -102,6 +146,11 @@ export interface Race {
   lapS: number;
   lastLapS?: number;
   bestLapS?: number;
+  passed?: number;
+  checkpoints?: number;
+  inEvent?: boolean;
+  finished?: boolean;
+  disqualified?: boolean;
 }
 export interface LiveState extends Base {
   agent: string;
@@ -157,6 +206,12 @@ export interface Vehicle extends Base {
   observedAt: string;
   observedBy: string;
 }
+/** "When this member drives this model, it is this vehicle." */
+export interface VehicleLink extends Base {
+  user: string;
+  vehicle: string;
+  gameVehicleKey: string;
+}
 export interface Assumptions {
   averageSpeedKmh?: number | null;
   loadingMinutes?: number | null;
@@ -181,6 +236,9 @@ export interface Stop {
   dwellSeconds: number;
   action: "" | "stop" | "load" | "unload" | "refuel" | "waypoint";
   point: string;
+  /** What is loaded or unloaded, by its ID in the imported world. */
+  cargo: string;
+  amount: number | null;
 }
 export interface RouteStop extends Base, Stop {
   route: string;
@@ -225,6 +283,45 @@ export interface MapDataset extends Base {
   transform: Affine | null;
   residualM: number | null;
   calibrationState: "" | "none" | "approximate" | "validated";
+  /** Set when the image came with an imported world. */
+  world: string;
+}
+export interface World extends Base {
+  name: string;
+  version: string;
+  source: string;
+  license: string;
+  attribution: string;
+  cargoCount: number;
+  siteCount: number;
+  data: { cargos: Cargo[] | null; sites: Site[] | null; stops: { name: string; x: number; y: number }[] | null };
+}
+export interface Cargo {
+  id: string;
+  name: string;
+  massKg?: number;
+}
+export interface Site {
+  id: string;
+  name: string;
+  kind: string;
+  area?: string;
+  x: number;
+  y: number;
+  recipes?: Recipe[];
+  accepts?: string[];
+  feeds?: string[];
+}
+export interface Recipe {
+  in?: Amount[];
+  out?: Amount[];
+  seconds?: number;
+  speed?: number;
+}
+/** A number of pieces of one of several kinds of cargo. */
+export interface Amount {
+  of: string[];
+  n: number;
 }
 export interface RouteGraph extends Base {
   name: string;
@@ -266,12 +363,27 @@ export interface Trip extends Base {
   costs: number | null;
   notes: string;
   quality: { positionCoverage: number; gapSeconds: number; positionJumps: number; refuels: number; fuelAnomalies: number } | null;
+  condition: Condition | null;
+}
+/** The state of the vehicle over a trip. Damage goes from 0 (new) to 1. */
+export interface Condition {
+  wheels?: { f: number; r: number; start: number; end: number }[];
+  engineStart: number | null;
+  engineEnd: number | null;
+  maxCoolantC: number | null;
+  maxTireC: number | null;
+  maxBrakeC: number | null;
+  maxPowerKw: number | null;
+  overheatedS: number;
 }
 export interface TrackPoint {
   at: string;
   position: Position | null;
+  /** The way from the previous point. */
+  via?: [number, number][];
   break: boolean;
-  metrics: Pick<Metrics, "speedKmh" | "rpm" | "fuelL" | "fuelPercent" | "energyKwh" | "coolantTempC">;
+  /** Unknown values are absent. */
+  metrics: Partial<Metrics>;
 }
 export interface Notice extends Base {
   type: string;

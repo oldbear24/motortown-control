@@ -25,6 +25,7 @@ type Simulator struct {
 	coolant  float64
 	tires    float64
 	brakes   float64
+	driven   float64 // metres since the start, which wear the tyres down
 	next     int
 	variant  int
 }
@@ -123,6 +124,7 @@ func (s *Simulator) Step(dt float64) []byte {
 	move := s.speed * dt
 	s.pos = math.Mod(s.pos+move, total)
 	s.odometer += move / 1000
+	s.driven += move
 	s.fuel -= (0.0008 + 0.0022*throttle) * dt
 	if s.fuel < 20 {
 		s.fuel = demoTank * 0.9 // a refuel, which must not count as consumption
@@ -173,7 +175,7 @@ func (s *Simulator) wheels(brake float64) []fixture.Wheel {
 	for i, forward := range [][]float32{{5.2, 0}, {3.1, -1.2, -2.5}, {3.4, -0.6, -1.9}}[s.variant] {
 		for _, right := range []float32{-1, 1} {
 			out = append(out, fixture.Wheel{TireC: float32(s.tires) + 3*float32(i) + right, BrakeC: float32(s.brakes) + 6*float32(i), LoadN: 22_000,
-				Damage: 0.02 * float32(i+1), ForwardM: forward, RightM: right, Surface: 5, Contact: 1})
+				Damage: 0.02*float32(i+1) + float32(math.Min(0.8, s.driven*4e-6*float64(i+1))), ForwardM: forward, RightM: right, Surface: 5, Contact: 1})
 		}
 	}
 	return out

@@ -28,7 +28,7 @@ export function Field({ label, hint, children }: { label: string; hint?: ReactNo
   const id = useId();
   const hintId = hint ? `${id}-hint` : undefined;
   return (
-    <div className="grid content-start gap-1">
+    <div className="grid min-w-0 content-start gap-1">
       <label htmlFor={id} className="font-semibold">
         {label}
       </label>
@@ -110,7 +110,7 @@ export function Status({ tone, children }: { tone: keyof typeof statusTone; chil
 
 export function Panel({ title, actions, children, className }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cx("rounded-lg border border-line bg-surface p-4 sm:p-5", className)}>
+    <section className={cx("min-w-0 rounded-lg border border-line bg-surface p-4 sm:p-5", className)}>
       {(title || actions) && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           {title && <h2>{title}</h2>}
@@ -127,7 +127,7 @@ export function Page({ title, intro, actions, children }: { title: string; intro
     document.title = `${title} – Motor Town Fleet`;
   }, [title]);
   return (
-    <div className="mx-auto grid max-w-6xl gap-5 p-4 pb-24 sm:p-6 lg:pb-8">
+    <div className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] gap-5 p-4 pb-24 sm:p-6 lg:pb-8">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="max-w-2xl">
           <h1>{title}</h1>
@@ -262,6 +262,18 @@ export function useFeedback(): Feedback {
   const f = useContext(FeedbackContext);
   if (!f) throw new Error("FeedbackProvider is missing");
   return f;
+}
+
+export function Tabs<T extends string>({ label, value, options, onChange }: { label: string; value: T; options: readonly (readonly [T, string])[]; onChange: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+      {options.map(([v, text]) => (
+        <button key={v} type="button" aria-pressed={v === value} onClick={() => onChange(v)} className={cx("min-h-9 rounded-md px-3 pt-0.5 font-semibold", v === value ? "bg-sign text-sign-ink" : "bg-ground hover:bg-sunken")}>
+          {text}
+        </button>
+      ))}
+    </div>
+  );
 }
 
 export function Copy({ text, label = "Copy" }: { text: string; label?: string }) {

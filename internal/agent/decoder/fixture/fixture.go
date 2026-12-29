@@ -53,7 +53,9 @@ type Fields struct {
 	Position, Racers                                                         uint8
 	Hour, AirC, Rain                                                         float32
 	Wheels                                                                   []Wheel
-	AccelCmS2                                                                [3]float32
+	AccelCmS2, AngularRadS                                                   [3]float32
+	ReverseGears                                                             uint8
+	Passed, Checkpoints                                                      int16 // checkpoints of a race
 
 	CombinationKg   float32
 	TrailersCargoKg float32
@@ -100,8 +102,8 @@ func Encode(f Fields) []byte {
 	w.f(f.RotationXYZW[:]...)
 	w.f(f.VelocityCmS[:]...) // world
 	w.f(f.VelocityCmS[:]...) // local
-	w.f(0, 0, 0)             // angular velocity
-	w.f(f.AccelCmS2[:]...)   // acceleration
+	w.f(f.AngularRadS[:]...)
+	w.f(f.AccelCmS2[:]...) // acceleration
 	w.f(f.RPM, f.MaxRPM)
 	w.u32(uint32(f.Gear))
 	w.u32(uint32(f.ForwardGears))
@@ -115,7 +117,7 @@ func Encode(f Fields) []byte {
 
 	// v1.1
 	w.u32(f.Flags2)
-	w.u8(f.Autopilot, f.Turn, f.Transmission, f.FuelType, f.Mission, f.Weather, f.Destination, f.RaceSource, 1) // one reverse gear
+	w.u8(f.Autopilot, f.Turn, f.Transmission, f.FuelType, f.Mission, f.Weather, f.Destination, f.RaceSource, max(1, f.ReverseGears))
 	w.f(f.CoolantTempC, f.TorqueNm, f.PowerKw, f.BoostBar, f.EngineDamage, f.GearRatio)
 	w.f(f.CruiseKmh, f.LimiterKmh, f.AutopilotMaxKmh)
 	w.f(f.FuelAmount, f.FuelCapacity, f.FuelRateLph, f.EconomyKpl, f.EVPower)
@@ -125,8 +127,8 @@ func Encode(f Fields) []byte {
 	w.u16(f.Lap)
 	w.u16(f.Laps)
 	w.u8(f.Position, f.Racers)
-	w.u16(math.MaxUint16) // section index -1
-	w.u16(0)              // sections
+	w.u16(uint16(f.Passed - 1)) // the index of the last one, -1 for none
+	w.u16(uint16(f.Checkpoints))
 	w.f(f.Hour, f.AirC, f.Rain)
 	w.u64(uint64(f.Money))
 	w.u8(uint8(len(f.Wheels)))

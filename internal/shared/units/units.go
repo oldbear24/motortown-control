@@ -32,3 +32,15 @@ func YawDeg(x, y, z, w float64) (deg float64, ok bool) {
 	}
 	return deg, true
 }
+
+// LeanDeg returns how a vehicle leans, in degrees: a positive pitch is a raised nose, a
+// positive roll a lower right side. The local axes point forward, to the right and up.
+func LeanDeg(x, y, z, w float64) (pitch, roll float64, ok bool) {
+	n := x*x + y*y + z*z + w*w
+	if math.IsNaN(n) || n < 0.9 || n > 1.1 {
+		return 0, 0, false
+	}
+	pitch = math.Asin(math.Max(-1, math.Min(1, 2*(x*z-w*y)))) * 180 / math.Pi
+	roll = math.Atan2(-2*(y*z+w*x), 1-2*(x*x+y*y)) * 180 / math.Pi
+	return pitch, roll, true
+}

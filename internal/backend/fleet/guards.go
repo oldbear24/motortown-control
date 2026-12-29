@@ -21,6 +21,7 @@ var memberFields = map[string][]string{
 	"agents":        {"registeredBy"},
 	"notifications": {"recipient"},
 	"routes":        {"updatedBy"},
+	"vehicle_links": {"user"},
 }
 
 // Register installs the guards.

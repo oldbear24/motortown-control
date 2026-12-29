@@ -45,10 +45,20 @@ func populate(e *testutil.Env, owner testutil.User, name string) fixtureData {
 	f.ids["routes"] = e.Must(200, "POST", api+"/routes/save", owner.Token, map[string]any{"company": f.company, "name": "Line 1", "type": "bus",
 		"status": "draft", "stops": []any{map[string]any{"x": 1, "y": 2, "label": "A"}, map[string]any{"x": 3, "y": 4, "label": "B"}}}).JSON["id"].(string)
 	e.Must(201, "POST", api+"/invitations", owner.Token, map[string]any{"company": f.company, "role": "viewer", "maxUses": 1})
+	f.ids["worlds"] = e.Must(201, "POST", api+"/worlds/import?company="+f.company, owner.Token, worldFile(e.T, smallWorld("Island"))).JSON["id"].(string)
 	f.agent = e.Pair(f.company, owner)
-	e.Must(200, "POST", api+"/agents/telemetry", f.agent.Token, testutil.Batch("session-0001", 1, 1, 60, time.Now(), protocol.SourceNativeUDP))
+	drive := testutil.Batch("session-0001", 1, 1, 60, time.Now(), protocol.SourceNativeUDP)
+	for i := range drive.Samples {
+		drive.Samples[i].VehicleRef.GameID = "-6"
+	}
+	e.Must(200, "POST", api+"/agents/telemetry", f.agent.Token, drive)
 	e.Jobs.Rollup(time.Now().UTC())
-	for _, c := range []string{"memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops"} {
+	session, err := e.App.FindFirstRecordByData("sessions", "company", f.company)
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	e.Must(200, "POST", api+"/sessions/"+session.Id+"/vehicle", owner.Token, map[string]any{"vehicleId": f.ids["vehicles"], "remember": true})
+	for _, c := range []string{"memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops", "vehicle_links"} {
 		r, err := e.App.FindFirstRecordByData(c, "company", f.company)
 		if err != nil {
 			e.T.Fatalf("no %s record: %v", c, err)
@@ -133,6 +143,7 @@ func TestNoCrossTenantAccess(t *testing.T) {
 		{"GET", "/integrations/discord?company=" + mine.company, nil},
 		{"GET", "/map/driven?company=" + mine.company, nil},
 		{"POST", "/map/driven/clear", map[string]any{"company": mine.company}},
+		{"POST", "/worlds/import?company=" + mine.company, worldFile(t, smallWorld("Island"))},
 	} {
 		r := e.Call(c.method, api+c.path, mallory.Token, c.body)
 		if r.Status != 404 {
@@ -207,6 +218,10 @@ func TestRoles(t *testing.T) {
 		{"edit foreign trip", "PATCH", api + "/trips/" + f.ids["trips"], map[string]any{"earnings": 5}, map[string]int{"owner": 204, "admin": 204, "dispatcher": 204, "viewer": 403}},
 		{"revoke foreign agent", "POST", api + "/agents/revoke", map[string]any{"agentId": f.agent.ID}, map[string]int{"dispatcher": 403, "viewer": 403}},
 		{"clear driven roads", "POST", api + "/map/driven/clear", map[string]any{"company": f.company}, map[string]int{"dispatcher": 403, "viewer": 403}},
+		{"import world", "POST", api + "/worlds/import?company=" + f.company, worldFile(t, smallWorld("New")), map[string]int{"owner": 201, "admin": 201, "dispatcher": 403, "viewer": 403}},
+		{"read world", "GET", records("worlds") + "/" + f.ids["worlds"], nil, map[string]int{"owner": 200, "admin": 200, "dispatcher": 200, "viewer": 200}},
+		{"change world directly", "PATCH", records("worlds") + "/" + f.ids["worlds"], map[string]any{"name": "x"}, map[string]int{"owner": 403, "viewer": 403}},
+		{"delete world", "DELETE", records("worlds") + "/" + f.ids["worlds"], nil, map[string]int{"dispatcher": 404, "viewer": 404}},
 		{"read vehicles", "GET", records("vehicles") + "/" + f.ids["vehicles"], nil, map[string]int{"owner": 200, "admin": 200, "dispatcher": 200, "viewer": 200}},
 		{"write live state", "PATCH", records("live_vehicle_states") + "/" + f.ids["live_vehicle_states"], map[string]any{"status": "paused"}, map[string]int{"owner": 403, "viewer": 403}},
 		{"write trip directly", "PATCH", records("trips") + "/" + f.ids["trips"], map[string]any{"distanceM": 1}, map[string]int{"owner": 403, "viewer": 403}},

@@ -1,16 +1,21 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "../../app/context";
-import { TimeChart } from "../../components/charts";
-import { Button, Input, Loaded, Notice, Page, Panel, TextArea, useFeedback } from "../../components/ui";
+import { Button, Dialog, Input, Loaded, Notice, Page, Panel, TextArea, useFeedback } from "../../components/ui";
 import { call, pb } from "../../lib/api";
 import { UNAVAILABLE, dateTime, distance, duration, num, withUnit } from "../../lib/format";
-import type { TrackPoint, Trip } from "../../types";
+import { useCollection } from "../../lib/data";
+import type { Position, TrackPoint, Trip, Vehicle } from "../../types";
+import { Change, worst } from "../condition/ConditionView";
+import { History } from "../driving/History";
+import { LinkForm } from "../fleet/LinkForm";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import { useMapLayers } from "../map/useMapLayers";
 import { parseOptional } from "../routes/stops";
 import { methodText, segments } from "./track";
+
+const none: TrackPoint[] = [];
 
 export default function TripPage() {
   const { id = "" } = useParams();
@@ -31,10 +36,13 @@ function Details({ trip }: { trip: Trip }) {
     map?.setTrail(parts);
     if (parts.length) map?.fit(parts.flat(), 0);
   }, [map, parts]);
-  const series = (pick: (p: TrackPoint) => number | null) => (track.data?.points ?? []).map((p) => ({ at: Date.parse(p.at), value: pick(p) }));
+  const onMoment = useCallback((p: Position | null) => map?.setCursor(p), [map]);
   const [form, setForm] = useState({ earnings: trip.earnings === null ? "" : String(trip.earnings), costs: trip.costs === null ? "" : String(trip.costs), notes: trip.notes });
   const [busy, setBusy] = useState(false);
   const mine = trip.driver === user.id;
+  const [linking, setLinking] = useState(false);
+  const vehicles = useCollection<Vehicle>("vehicles", company.id);
+  const vehicle = vehicles.data?.find((v) => v.id === trip.vehicle);
   const save = async () => {
     setBusy(true);
     try {
@@ -66,7 +74,7 @@ function Details({ trip }: { trip: Trip }) {
   ].filter(Boolean);
 
   return (
-    <Page title={`Trip of ${memberName(trip.driver)}`} intro={dateTime(trip.startedAt.replace(" ", "T"), company.timezone)} actions={<Link to="/trips" className="font-semibold text-sign underline">All trips</Link>}>
+    <Page title={`Trip of ${memberName(trip.driver)}`} intro={`${dateTime(trip.startedAt.replace(" ", "T"), company.timezone)}, ${vehicle?.label ?? trip.vehicleRef?.name ?? "unknown vehicle"}`} actions={<>{(mine || can.plan) && <Button onClick={() => setLinking(true)}>{vehicle ? "Change vehicle" : "Link vehicle"}</Button>}<Link to="/trips" className="font-semibold text-sign underline">All trips</Link></>}>
       <div className="h-80 overflow-hidden rounded-lg border border-line sm:h-96">
         <WorldMapView onReady={setMap} label="Map with the recorded track" />
       </div>
@@ -77,17 +85,14 @@ function Details({ trip }: { trip: Trip }) {
           <div><dt>Duration</dt><dd>{duration(trip.durationS)}</dd><p className="text-sm text-soft">{duration(trip.movingS)} moving</p></div>
           <div><dt>Average while moving</dt><dd>{withUnit(trip.avgMovingSpeedKmh, "km/h")}</dd><p className="text-sm text-soft">Highest {withUnit(trip.maxSpeedKmh, "km/h")}</p></div>
           <div><dt>{trip.energyUsedKwh !== null ? "Energy used" : "Fuel used"}</dt><dd>{trip.energyUsedKwh !== null ? withUnit(trip.energyUsedKwh, "kWh", 1) : withUnit(trip.fuelUsedL, "L", 1)}</dd></div>
+          <div><dt>Most worn tyre</dt><dd><Change from={worst(trip.condition, "start")} to={worst(trip.condition, "end")} /></dd></div>
+          <div><dt>Engine damage</dt><dd><Change from={trip.condition?.engineStart ?? null} to={trip.condition?.engineEnd ?? null} /></dd></div>
+          <div><dt>Highest coolant temperature</dt><dd>{withUnit(trip.condition?.maxCoolantC, "°C")}</dd></div>
+          <div><dt>Hottest brake</dt><dd>{withUnit(trip.condition?.maxBrakeC, "°C")}</dd><p className="text-sm text-soft">Hottest tyre {withUnit(trip.condition?.maxTireC, "°C")}</p></div>
         </dl>
         {remarks.length > 0 && <ul className="mt-4 grid gap-1 border-t border-line pt-3 text-sm text-soft">{remarks.map((r) => <li key={String(r)}>{r}</li>)}</ul>}
       </Panel>
-      <Panel title="During the trip">
-        <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-          <TimeChart title="Speed" unit="km/h" points={series((p) => p.metrics.speedKmh)} />
-          <TimeChart title="Coolant temperature" unit="°C" decimals={1} points={series((p) => p.metrics.coolantTempC ?? null)} />
-          <TimeChart title="Fuel" unit="%" decimals={1} points={series((p) => p.metrics.fuelPercent)} />
-          <TimeChart title="Engine speed" unit="rpm" points={series((p) => p.metrics.rpm)} />
-        </div>
-      </Panel>
+      <History title="During the trip" points={track.data?.points ?? none} onMoment={onMoment} />
       <Panel title="Income and notes">
         {mine || can.plan ? (
           <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
@@ -106,6 +111,9 @@ function Details({ trip }: { trip: Trip }) {
           <p>{trip.earnings === null ? `Income: ${UNAVAILABLE.toLowerCase()}` : `Income: ${num(trip.earnings)} ${company.currencyLabel}`}{trip.notes && `. ${trip.notes}`}</p>
         )}
       </Panel>
+      <Dialog title="Which fleet vehicle was this?" open={linking} onClose={() => setLinking(false)}>
+        <LinkForm drive={trip} vehicles={vehicles.data ?? []} onClose={() => { setLinking(false); void client.invalidateQueries({ queryKey: ["trip", trip.id] }); }} />
+      </Dialog>
     </Page>
   );
 }

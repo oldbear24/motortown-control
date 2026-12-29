@@ -1,23 +1,27 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { type Theme, applyTheme, currentTheme } from "../app/theme";
-import { TimeChart } from "../components/charts";
 import { Button, Check, Empty, Input, Loaded, Notice, Page, Panel, Select, Status, Table, cx, useFeedback } from "../components/ui";
-import { Dashboard, HistoryCharts } from "../features/driving/Dashboard";
+import { type ConditionTrip, Change, ConditionView, tripDate, worst } from "../features/condition/ConditionView";
+import { Dashboard } from "../features/driving/Dashboard";
+import { History } from "../features/driving/History";
 import { WorldMapView, useWorldMap } from "../features/map/WorldMapView";
 import type { VehicleMarker } from "../features/map/worldMap";
 import { methodText, segments } from "../features/trips/track";
 import { corners, firstView } from "../lib/coords";
 import { age, dateTime, distance, duration, num, withUnit } from "../lib/format";
 import { ageSeconds, defaultThresholds, describe, freshness } from "../lib/freshness";
-import type { Metrics } from "../types";
-import { type AppState, type LiveSample, type LocalTrip, local, useAppState, useHistory, useLive, useRoads, useTeam, useTrack, useTrips } from "./local";
+import type { Position, TrackPoint } from "../types";
+import { type AppState, type LiveSample, type LocalTrip, local, useAppState, useHistory, useLive, useMaps, useRoads, useTeam, useTrack, useTrips } from "./local";
 
-type View = "drive" | "map" | "trips" | "connect";
-const views: [View, string][] = [["drive", "Driving"], ["map", "Map"], ["trips", "Trips"], ["connect", "Connection"]];
+const none: TrackPoint[] = [];
+
+type View = "drive" | "map" | "trips" | "condition" | "connect";
+const views: [View, string][] = [["drive", "Driving"], ["map", "Map"], ["trips", "Trips"], ["condition", "Condition"], ["connect", "Connection"]];
 
 export function DesktopApp() {
   const state = useAppState();
   const [view, setView] = useState<View>("drive");
+  const [trip, setTrip] = useState("");
   return (
     <div className="flex h-dvh flex-col sm:flex-row">
       <aside className="shrink-0 bg-[#0b5cad] p-2 sm:w-56">
@@ -25,7 +29,7 @@ export function DesktopApp() {
           <nav aria-label="Main" className="flex gap-1 sm:grid">
             <p className="mb-3 hidden px-3 pt-2 text-xl leading-tight font-extrabold text-white sm:block">Motor Town Fleet</p>
             {views.map(([v, label]) => (
-              <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => setView(v)} className={cx("min-h-10 flex-1 rounded-md px-3 pt-0.5 text-left font-semibold", view === v ? "bg-white text-[#0b5cad]" : "text-white/90 hover:bg-white/12")}>
+              <button key={v} type="button" aria-current={view === v ? "page" : undefined} onClick={() => { setView(v); setTrip(""); }} className={cx("min-h-10 flex-1 rounded-md px-3 pt-0.5 text-left font-semibold", view === v ? "bg-white text-[#0b5cad]" : "text-white/90 hover:bg-white/12")}>
                 {label}
               </button>
             ))}
@@ -41,7 +45,8 @@ export function DesktopApp() {
               <>
                 {view === "drive" && <DriveView s={s} />}
                 {view === "map" && <MapView s={s} />}
-                {view === "trips" && <TripsView />}
+                {view === "trips" && <TripsView open={trip} setOpen={setTrip} />}
+                {view === "condition" && <CarView show={(id) => { setTrip(id); setView("trips"); }} />}
                 {view === "connect" && <ConnectView s={s} />}
               </>
             )}
@@ -92,8 +97,8 @@ function DriveView({ s }: { s: AppState }) {
     );
   return (
     <Page title="Driving">
-      <Dashboard title={sample.vehicleRef?.name || "Unknown vehicle"} subtitle={sample.moneyBalance == null ? "" : `Your money: ${num(sample.moneyBalance)}`} m={fresh ? sample : {}} status={fresh ? <Status tone={sample.paused ? "warn" : "good"}>{sample.paused ? "Game paused" : (sample.speedKmh ?? 0) >= 2 ? "Driving" : "Stopped"}</Status> : <Status tone="idle">Not driving now</Status>} />
-      <HistoryCharts points={history.data?.points ?? []} />
+      <Dashboard title={sample.vehicleRef?.name || "Unknown vehicle"} subtitle={sample.moneyBalance == null ? "" : `Your money: ${num(sample.moneyBalance)}`} m={fresh ? sample : {}} vehicle={sample.vehicleRef} position={fresh ? sample.position : null} status={fresh ? <Status tone={sample.paused ? "warn" : "good"}>{sample.paused ? "Game paused" : (sample.speedKmh ?? 0) >= 2 ? "Driving" : "Stopped"}</Status> : <Status tone="idle">Not driving now</Status>} />
+      <History title="Last 10 minutes" points={history.data ?? none} />
     </Page>
   );
 }
@@ -118,6 +123,8 @@ function MapView({ s }: { s: AppState }) {
   const roads = useRoads("/roads");
   const teamRoads = useRoads("/team/roads", s.connected);
   const team = useTeam(s.connected);
+  const maps = useMaps();
+  useEffect(() => map?.setImages(maps.data ?? []), [map, maps.data]);
   const [follow, setFollow] = useState(true);
   const [fitted, setFitted] = useState(false);
   const sample: LiveSample | null | undefined = live.data?.sample;
@@ -157,7 +164,7 @@ function MapView({ s }: { s: AppState }) {
       <h1 className="sr-only">Map</h1>
       <div className="relative min-h-[50dvh] flex-1">
         <WorldMapView onReady={setMap} label="Map of the roads you have driven" />
-        {ready && !lines.length && <p className="absolute top-3 left-3 z-[500] max-w-80 rounded-md bg-surface px-3 py-2 text-sm shadow">This map draws itself: roads appear as you drive them.</p>}
+        {ready && !lines.length && !maps.data?.length && <p className="absolute top-3 left-3 z-[500] max-w-80 rounded-md bg-surface px-3 py-2 text-sm shadow">This map draws itself: roads appear as you drive them.</p>}
       </div>
       <section aria-label="Drivers" className="w-full shrink-0 overflow-y-auto border-line bg-surface p-4 lg:w-72 lg:border-l">
         <div className="grid gap-3">
@@ -193,9 +200,21 @@ function MapView({ s }: { s: AppState }) {
   );
 }
 
-function TripsView() {
+function CarView({ show }: { show: (trip: string) => void }) {
   const trips = useTrips();
-  const [open, setOpen] = useState("");
+  const list = (trips.data ?? []).map((t): ConditionTrip => {
+    const model = t.vehicleRef?.name || "Unknown vehicle";
+    return { ...t, vehicle: t.vehicleRef?.key || model, vehicleName: model };
+  });
+  return (
+    <Page title="Vehicle condition" intro="Tyre wear, engine damage and temperatures of every trip.">
+      <Loaded query={trips}>{() => <ConditionView trips={list} link={(t) => <button type="button" onClick={() => show(t.id)} className="font-semibold text-sign underline">{tripDate(t)}</button>} />}</Loaded>
+    </Page>
+  );
+}
+
+function TripsView({ open, setOpen }: { open: string; setOpen: (trip: string) => void }) {
+  const trips = useTrips();
   const trip = trips.data?.find((t) => t.id === open);
   if (trip) return <TripView trip={trip} back={() => setOpen("")} />;
   return (
@@ -233,6 +252,8 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
   const { say, fail, confirm } = useFeedback();
   const [map, setMap] = useWorldMap();
   const roads = useRoads("/roads");
+  const maps = useMaps();
+  useEffect(() => map?.setImages(maps.data ?? []), [map, maps.data]);
   const track = useTrack(trip.id, trip.endedAt);
   const parts = useMemo(() => segments(track.data ?? []), [track.data]);
   useEffect(() => map?.setDriven(roads.data?.lines ?? []), [map, roads.data]);
@@ -240,7 +261,7 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
     map?.setTrail(parts);
     if (parts.length) map?.fit(parts.flat(), 0);
   }, [map, parts]);
-  const series = (pick: (m: Partial<Metrics>) => number | null | undefined) => (track.data ?? []).map((p) => ({ at: Date.parse(p.at), value: pick(p.metrics) ?? null }));
+  const onMoment = useCallback((p: Position | null) => map?.setCursor(p), [map]);
   const remove = async () => {
     if (!(await confirm({ title: "Delete this trip?", body: trip.synced ? "It is deleted from this PC. Your organization keeps the copy it received." : "It is deleted from this PC and will not be sent to an organization.", action: "Delete trip" }))) return;
     try {
@@ -261,17 +282,13 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
           <div><dt>Distance</dt><dd>{distance(trip.distanceM)}</dd><p className="text-sm text-soft">{methodText[trip.distanceMethod]}</p></div>
           <div><dt>Duration</dt><dd>{duration(trip.durationS)}</dd><p className="text-sm text-soft">{duration(trip.movingS)} moving</p></div>
           <div><dt>Average while moving</dt><dd>{withUnit(trip.avgMovingSpeedKmh, "km/h")}</dd><p className="text-sm text-soft">Highest {withUnit(trip.maxSpeedKmh, "km/h")}</p></div>
+          <div><dt>Most worn tyre</dt><dd><Change from={worst(trip.condition, "start")} to={worst(trip.condition, "end")} /></dd></div>
+          <div><dt>Engine damage</dt><dd><Change from={trip.condition?.engineStart ?? null} to={trip.condition?.engineEnd ?? null} /></dd></div>
+          <div><dt>Highest coolant temperature</dt><dd>{withUnit(trip.condition?.maxCoolantC, "°C")}</dd></div>
           <div><dt>Fuel used</dt><dd>{trip.energyUsedKwh !== null ? withUnit(trip.energyUsedKwh, "kWh", 1) : withUnit(trip.fuelUsedL, "L", 1)}</dd></div>
         </dl>
       </Panel>
-      <Panel title="During the trip">
-        <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-          <TimeChart title="Speed" unit="km/h" points={series((m) => m.speedKmh)} />
-          <TimeChart title="Coolant temperature" unit="°C" decimals={1} points={series((m) => m.coolantTempC)} />
-          <TimeChart title="Fuel" unit="%" decimals={1} points={series((m) => m.fuelPercent)} />
-          <TimeChart title="Engine speed" unit="rpm" points={series((m) => m.rpm)} />
-        </div>
-      </Panel>
+      <History title="During the trip" points={track.data ?? none} onMoment={onMoment} />
     </Page>
   );
 }

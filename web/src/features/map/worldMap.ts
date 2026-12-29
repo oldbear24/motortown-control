@@ -152,14 +152,24 @@ class WorldImage extends L.Layer {
 
 const pointGlyph: Record<MapPoint["type"], string> = { depot: "D", bus_stop: "B", delivery: "C", fuel: "F", garage: "G", taxi: "T", landmark: "L", other: "•" };
 
+export interface SiteMarker {
+  x: number;
+  y: number;
+  title: string;
+  lines: string[];
+  /** Large, with its name always visible. */
+  strong?: boolean;
+}
+
 /** All drawing on the Leaflet map. React components only pass data in. */
 export class WorldMap {
   readonly map: L.Map;
   private markers = new Map<string, L.Marker>();
-  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
+  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), cursor: L.layerGroup(), sites: L.layerGroup(), names: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
   private grid = new (Grid as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({ minZoom: -8, maxZoom: 3, noWrap: true });
   private readonly driven: DrivenRoads;
   private resize: ResizeObserver;
+  private named: SiteMarker[] = [];
   onClick: ((p: XY) => void) | null = null;
   /** When set, clicking a place reports it instead of showing its name. */
   onPlace: ((p: MapPoint) => void) | null = null;
@@ -179,6 +189,7 @@ export class WorldMap {
     this.driven.addTo(this.map);
     for (const g of Object.values(this.groups)) g.addTo(this.map);
     this.map.on("click", (e) => this.onClick?.(fromLatLng(e.latlng)));
+    this.map.on("zoomend", this.nameSites);
     this.resize = new ResizeObserver(() => this.map.invalidateSize({ animate: false }));
     this.resize.observe(element);
     window.addEventListener("themechange", this.redraw);
@@ -212,6 +223,9 @@ export class WorldMap {
 
   setImages(images: MapImage[]): void {
     this.groups.image.clearLayers();
+    // The grid helps on an empty map only.
+    if (images.length) this.grid.remove();
+    else this.grid.addTo(this.map);
     for (const i of images) this.groups.image.addLayer(new WorldImage(i.url, i.width, i.height, i.transform, i.attribution));
   }
 
@@ -246,6 +260,45 @@ export class WorldMap {
       L.polyline(line, { pane: "trail", color: "var(--surface)", weight: 8, opacity: 0.95, interactive: false }).addTo(this.groups.trail);
       L.polyline(line, { pane: "trail", color: "var(--series-1)", weight: 4, interactive: false }).addTo(this.groups.trail);
     }
+  }
+
+  /** Places of production as small dots with a short description. */
+  setSites(sites: SiteMarker[], onClick?: (s: SiteMarker) => void): void {
+    this.groups.sites.clearLayers();
+    for (const s of sites) {
+      const dot = L.circleMarker(toLatLng(s.x, s.y), { pane: "roads", radius: s.strong ? 7 : 5, color: "#fff", weight: 2, fillColor: "#0b5cad", fillOpacity: 1, bubblingMouseEvents: false });
+      const box = document.createElement("div");
+      for (const [i, line] of [s.title, ...s.lines].entries()) {
+        const row = document.createElement(i ? "div" : "strong");
+        row.textContent = line;
+        box.append(row);
+      }
+      if (onClick) dot.bindTooltip(box).on("click", () => onClick(s));
+      else dot.bindPopup(box);
+      dot.addTo(this.groups.sites);
+    }
+    this.named = sites.filter((s) => s.strong);
+    this.nameSites();
+  }
+
+  /** Writes the names of the large places, as long as they do not cover each other. */
+  private nameSites = () => {
+    this.groups.names.clearLayers();
+    const taken: { x: number; y: number; w: number }[] = [];
+    for (const s of this.named) {
+      const at = toLatLng(s.x, s.y);
+      const { x, y } = this.map.latLngToContainerPoint(at);
+      const w = 24 + s.title.length * 7;
+      if (taken.some((t) => Math.abs(t.y - y) < 24 && x < t.x + t.w && t.x < x + w)) continue;
+      taken.push({ x, y, w });
+      L.tooltip({ permanent: true, direction: "right", offset: [8, 0], className: "site-name" }).setLatLng(at).setContent(text(s.title)).addTo(this.groups.names);
+    }
+  };
+
+  /** Marks one place on the track. */
+  setCursor(p: XY | null): void {
+    this.groups.cursor.clearLayers();
+    if (p) L.circleMarker(toLatLng(p.x, p.y), { pane: "route", radius: 8, color: "#fff", weight: 3, fillColor: "var(--series-2)", fillOpacity: 1, interactive: false }).addTo(this.groups.cursor);
   }
 
   setRoute(stops: XY[], legs: { method: string; coordinates: [number, number][] | null }[], selected: number | null, onSelect?: (i: number) => void, onMove?: (i: number, p: XY) => void): void {

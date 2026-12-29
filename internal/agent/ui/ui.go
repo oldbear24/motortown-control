@@ -45,6 +45,16 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 	get("/trips/{id}/track", func(r *http.Request) (any, error) { return e.Store.Track(r.PathValue("id")) })
 	post("/trips/{id}/delete", func(r *http.Request) (any, error) { return nil, e.Store.DeleteTrip(r.PathValue("id")) })
 	get("/roads", h.roads)
+	get("/maps", func(*http.Request) (any, error) { return e.MapImages(), nil })
+	h.mux.HandleFunc("GET /local/maps/{id}", func(w http.ResponseWriter, r *http.Request) {
+		file := e.Maps.Path(r.PathValue("id"))
+		if file == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		http.ServeFile(w, r, file)
+	})
 	get("/team", func(r *http.Request) (any, error) { return e.Team(r.Context()) })
 	get("/team/roads", func(r *http.Request) (any, error) { return e.TeamRoads(r.Context(), number(r, "after")) })
 	post("/connect", h.connect)

@@ -1,6 +1,21 @@
 # Changelog
 
-The application uses semantic versioning. The upload schema has its own version (currently 1).
+The application uses semantic versioning. The upload schema has its own version (currently 3).
+
+## 0.3.0 – not released yet
+
+- **Every value of the game is recorded, kept and shown**, live and for any moment of a trip. New are for example ABS, traction control, slip,
+  springs, wheel loads, forces, lean, gears, lights and race checkpoints. Before, tyre wear and most other values were lost after 24 hours.
+- **Vehicle condition:** tyre wear for every wheel, engine damage and temperatures over all trips.
+- **World files:** one import adds the map, production sites and bus stops. The map also appears in the Windows app and works offline there.
+- **Production chains:** what is made from what, where to load and deliver, and the way from raw material to product. A chain becomes one cargo
+  route or one route per transport. Route stops can name cargo and amount.
+- **Fixed: linking a vehicle** is remembered, also for vehicles without a unique ID, and applies to earlier drives. New vehicles can be added in
+  the dialog, trips can be linked afterwards, and unlinking works.
+- Tracks follow the road exactly. Long drives need far less computing time. Pages are not wider than the screen any more.
+
+Update the server first; the new app waits until then. Older apps keep working. Trips of the last 24 hours on the server, and of the last 30 days in
+the app, get the new values afterwards as far as they were recorded.
 
 ## 0.2.0 – 2026-12-28
 

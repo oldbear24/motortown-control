@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/pocketbase/dbx"
@@ -140,7 +139,8 @@ func (s *Service) accept(b *protocol.Batch, offset time.Duration, now time.Time,
 			at = now
 		}
 		if withhold {
-			sample.Position, sample.HeadingDeg = nil, nil
+			// Turning and speed together would still draw the shape of the path.
+			sample.Position, sample.HeadingDeg, sample.Motion = nil, nil, nil
 		}
 		rows = append(rows, row{sample, at})
 	}
@@ -163,30 +163,35 @@ func (s *Service) startSession(tx core.App, a *pairing.Agent, b *protocol.Batch,
 	if v := first.sample.ProtocolVersion; v != nil {
 		r.Set("protocolVersion", *v)
 	}
-	if v := rememberedVehicle(tx, a.Company.Id, first.sample.VehicleRef); v != "" {
+	if v := rememberedVehicle(tx, a.Company.Id, a.Record.GetString("registeredBy"), first.sample.VehicleRef); v != "" {
 		r.Set("vehicle", v)
 		r.Set("vehicleLink", "remembered")
 	}
 	return r, tx.Save(r)
 }
 
-// rememberedVehicle applies a link the user explicitly asked to keep. It needs an exact
-// model key and a positive game ID, because -1 is shared by many vehicles, and exactly
-// one candidate. Anything else stays unknown.
-func rememberedVehicle(tx core.App, company string, ref *protocol.VehicleRef) string {
+// rememberedVehicle applies a link that a user explicitly asked to keep. A positive ID of
+// the game together with the model means one vehicle, whoever drives it. Other IDs are
+// shared by many vehicles; then only the driver's own choice for the model counts.
+// Anything else stays unknown.
+func rememberedVehicle(tx core.App, company, driver string, ref *protocol.VehicleRef) string {
 	if ref == nil || ref.Key == "" {
 		return ""
 	}
-	if id, err := strconv.ParseInt(ref.GameID, 10, 64); err != nil || id <= 0 {
+	if ref.Unique() {
+		found, err := tx.FindRecordsByFilter("vehicles",
+			"company = {:c} && autoLink = true && gameVehicleKey = {:k} && gameVehicleId = {:i}", "", 2, 0,
+			dbx.Params{"c": company, "k": ref.Key, "i": ref.GameID})
+		if err == nil && len(found) == 1 {
+			return found[0].Id
+		}
+	}
+	link, err := tx.FindFirstRecordByFilter("vehicle_links", "company = {:c} && user = {:u} && gameVehicleKey = {:k}",
+		dbx.Params{"c": company, "u": driver, "k": ref.Key})
+	if err != nil {
 		return ""
 	}
-	found, err := tx.FindRecordsByFilter("vehicles",
-		"company = {:c} && autoLink = true && gameVehicleKey = {:k} && gameVehicleId = {:i}", "", 2, 0,
-		dbx.Params{"c": company, "k": ref.Key, "i": ref.GameID})
-	if err != nil || len(found) != 1 {
-		return ""
-	}
-	return found[0].Id
+	return link.GetString("vehicle")
 }
 
 func dateTime(t time.Time) string { return t.UTC().Format(types.DefaultDateLayout) }

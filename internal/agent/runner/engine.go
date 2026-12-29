@@ -22,6 +22,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/credentials"
 	"github.com/oldbear24/motortown-control/internal/agent/decoder"
 	"github.com/oldbear24/motortown-control/internal/agent/diagnostics"
+	"github.com/oldbear24/motortown-control/internal/agent/maps"
 	"github.com/oldbear24/motortown-control/internal/agent/providers"
 	"github.com/oldbear24/motortown-control/internal/agent/store"
 	"github.com/oldbear24/motortown-control/internal/agent/transport"
@@ -34,6 +35,8 @@ const (
 	heartbeatEvery = 10 * time.Second
 	statusEvery    = 2 * time.Second
 	processEvery   = 10 * time.Second
+	mapsEvery      = 10 * time.Minute
+	mapsWanted     = 10 * time.Second // while somebody looks at the map
 	rotateBefore   = 30 * 24 * time.Hour
 	blockedRetry   = 5 * time.Minute
 	batchesPerTick = 25
@@ -62,6 +65,7 @@ type link struct {
 type Engine struct {
 	Options
 	Store   *store.Store
+	Maps    *maps.Folder
 	sampler *providers.Sampler
 	socket  *udp.Listener
 	unlock  func()
@@ -77,6 +81,8 @@ type Engine struct {
 	login        *login
 	wake         chan struct{} // asks for an early heartbeat
 	hurry        chan struct{} // asks for an early upload
+	maps         chan struct{} // asks for the map images
+	mapsAt       time.Time
 }
 
 // Open prepares everything that can fail: settings, database and UDP port.
@@ -92,7 +98,8 @@ func Open(o Options) (*Engine, error) {
 	if err != nil {
 		return nil, ErrRunning
 	}
-	e := &Engine{Options: o, cfg: cfg, unlock: unlock, wake: make(chan struct{}, 1), hurry: make(chan struct{}, 1)}
+	e := &Engine{Options: o, Maps: &maps.Folder{Dir: filepath.Join(o.Dir, "maps")}, cfg: cfg, unlock: unlock,
+		wake: make(chan struct{}, 1), hurry: make(chan struct{}, 1), maps: make(chan struct{}, 1)}
 	fail := func(err error) (*Engine, error) {
 		if e.Store != nil {
 			e.Store.Close()
@@ -195,6 +202,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	wg.Go(func() { every(ctx, time.Duration(e.cfg.UploadMillis)*time.Millisecond, e.hurry, upload) })
 	wg.Go(func() { every(ctx, heartbeatEvery, e.wake, e.heartbeat) })
 	wg.Go(func() { every(ctx, time.Hour, nil, e.rotate) })
+	wg.Go(func() { every(ctx, mapsEvery, e.maps, e.loadMaps) })
 	wg.Go(func() { every(ctx, statusEvery, nil, func(context.Context) { e.publish(false) }) })
 	wg.Go(func() {
 		every(ctx, processEvery, nil, func(context.Context) {
@@ -611,6 +619,36 @@ func (e *Engine) TeamRoads(ctx context.Context, after int64) (json.RawMessage, e
 	return nil, nil
 }
 
+// MapImages returns the map images on this PC and looks for newer ones soon.
+func (e *Engine) MapImages() []maps.Map {
+	e.mu.Lock()
+	old := time.Since(e.mapsAt) > mapsWanted
+	e.mu.Unlock()
+	if old {
+		poke(e.maps)
+	}
+	return e.Maps.List()
+}
+
+// loadMaps copies the organization's map images to this PC.
+func (e *Engine) loadMaps(ctx context.Context) {
+	e.mu.Lock()
+	l := e.link
+	e.mapsAt = time.Now()
+	e.mu.Unlock()
+	if l == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
+	defer cancel()
+	if e.ready(ctx, l) != nil {
+		return // offline, or an older server without this
+	}
+	if err := e.Maps.Sync(ctx, l.client, func() bool { return e.current() == l }); err != nil {
+		e.Log.Warn("the map images could not be loaded", "error", err)
+	}
+}
+
 // ---- status and settings
 
 // Status returns a copy of the current state.
@@ -717,6 +755,7 @@ func (e *Engine) Pair(ctx context.Context, server, code, name string, withHistor
 	e.mu.Unlock()
 	poke(e.wake)
 	poke(e.hurry)
+	poke(e.maps)
 	e.Log.Info("connected to an organization", "history", withHistory)
 	return nil
 }
@@ -732,6 +771,7 @@ func (e *Engine) Disconnect(ctx context.Context) (told bool, err error) {
 	if l != nil {
 		told = l.client.Unpair(ctx) == nil
 	}
+	e.Maps.Clear() // they belong to the organization
 	err = errors.Join(credentials.Delete(e.Dir), e.Configure(func(c *config.Config) { c.ServerURL, c.AgentID, c.CompanyName, c.Demo = "", "", "", false }))
 	return told, err
 }

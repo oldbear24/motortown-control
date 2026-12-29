@@ -2,18 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useApp } from "../../app/context";
-import { Button, Check, Dialog, Empty, Notice, Page, Panel, Select, Status, useFeedback } from "../../components/ui";
+import { Button, Dialog, Empty, Page, Panel, Select, Status } from "../../components/ui";
 import { call, query } from "../../lib/api";
 import { useCollection, useNow } from "../../lib/data";
 import { age, distance, duration, num, parseTime } from "../../lib/format";
 import { ageSeconds, describe, freshness } from "../../lib/freshness";
-import type { LiveState, Metrics, Trip, Vehicle } from "../../types";
-import { Dashboard, HistoryCharts, type HistoryPoint } from "./Dashboard";
+import type { LiveState, Metrics, Position, Trip, Vehicle } from "../../types";
+import { LinkForm } from "../fleet/LinkForm";
+import { Dashboard } from "./Dashboard";
+import { History } from "./History";
 
 const blank = {} as Partial<Metrics>;
 
 export default function DrivingPage() {
-  const { company, user, members, thresholds, memberName } = useApp();
+  const { company, user, members, thresholds, memberName, can } = useApp();
   const live = useCollection<LiveState>("live_vehicle_states", company.id);
   const vehicles = useCollection<Vehicle>("vehicles", company.id);
   const now = useNow();
@@ -26,14 +28,13 @@ export default function DrivingPage() {
     queryKey: ["history", state?.agent],
     enabled: !!state,
     refetchInterval: 5000,
-    queryFn: () => call<{ points: HistoryPoint[] }>("GET", `/live/history${query({ agent: state?.agent, minutes: 10 })}`),
+    queryFn: async () => (await call<{ points: { at: string; sample: Metrics & { position: Position | null } }[] }>("GET", `/live/history${query({ agent: state?.agent, minutes: 10 })}`)).points.map((p) => ({ at: p.at, metrics: p.sample, position: p.sample.position })),
   });
   const fresh = state ? freshness(state, now, thresholds) : "lost";
   // Old readings are not shown as if they were current.
   const m: Partial<Metrics> = state && (fresh === "live" || fresh === "stale") ? state.metrics : blank;
   const vehicle = vehicles.data?.find((v) => v.id === state?.vehicle);
   const trip = trips.data?.find((t) => t.session === state?.session);
-  const suggestion = vehicles.data?.find((v) => v.gameVehicleKey && v.gameVehicleKey === state?.vehicleRef?.key);
 
   return (
     <Page
@@ -57,11 +58,13 @@ export default function DrivingPage() {
             title={vehicle?.label ?? state.vehicleRef?.name ?? "Unknown vehicle"}
             subtitle={`${state.vehicleRef?.name ?? "Model not available"}${vehicle ? "" : ", not linked to a fleet vehicle"}`}
             m={m}
+            vehicle={state.vehicleRef}
+            position={m === blank ? null : state.position}
             status={
               <>
                 <Status tone={fresh === "live" ? "good" : fresh === "stale" ? "warn" : "idle"}>{describe(state, now, thresholds)}</Status>
                 {fresh !== "live" && <span className="text-soft">Last data {age(ageSeconds(state, now))}</span>}
-                <Button onClick={() => setLinking(true)}>{vehicle ? "Change vehicle" : "Link vehicle"}</Button>
+                {(driver === user.id || can.plan) && <Button onClick={() => setLinking(true)}>{vehicle ? "Change vehicle" : "Link vehicle"}</Button>}
               </>
             }
           />
@@ -74,50 +77,12 @@ export default function DrivingPage() {
               <p className="text-soft">A trip is recorded automatically after the first 100 metres.</p>
             )}
           </Panel>
-          <HistoryCharts points={history.data?.points ?? []} />
-          <LinkDialog open={linking} onClose={() => setLinking(false)} state={state} vehicles={vehicles.data ?? []} suggestion={suggestion} />
+          <History title="Last 10 minutes" points={history.data ?? []} />
+          <Dialog title="Which fleet vehicle is this?" open={linking} onClose={() => setLinking(false)}>
+            <LinkForm onClose={() => setLinking(false)} drive={state} vehicles={vehicles.data ?? []} />
+          </Dialog>
         </>
       )}
     </Page>
-  );
-}
-
-function LinkDialog({ open, onClose, state, vehicles, suggestion }: { open: boolean; onClose: () => void; state: LiveState; vehicles: Vehicle[]; suggestion: Vehicle | undefined }) {
-  const { can } = useApp();
-  const { say, fail } = useFeedback();
-  const [vehicle, setVehicle] = useState("");
-  const [remember, setRemember] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const identifiable = Number(state.vehicleRef?.gameId ?? 0) > 0 && !!state.vehicleRef?.key;
-  const chosen = vehicle || state.vehicle || suggestion?.id || "";
-  const save = async (id: string) => {
-    setBusy(true);
-    try {
-      await call("POST", `/sessions/${state.session}/vehicle`, { vehicleId: id, remember: !!id && remember });
-      say(id ? "Vehicle linked" : "Link removed");
-      onClose();
-    } catch (e) {
-      fail(e);
-    }
-    setBusy(false);
-  };
-  return (
-    <Dialog title="Which fleet vehicle is this?" open={open} onClose={onClose}>
-      <div className="grid gap-4">
-        <p>The game reports the model {state.vehicleRef?.name ?? "without a name"}, but not which of your vehicles it is.</p>
-        {!vehicles.length ? (
-          <Notice tone="info">Add your vehicles under Fleet first.</Notice>
-        ) : (
-          <Select label="Fleet vehicle" value={chosen} onChange={(e) => setVehicle(e.target.value)} options={[["", "Not linked"], ...vehicles.map((v): [string, string] => [v.id, v.model ? `${v.label} (${v.model})` : v.label])]} hint={suggestion && !state.vehicle ? `${suggestion.label} was the same model before.` : undefined} />
-        )}
-        {can.plan && <Check label="Link it automatically next time" hint={identifiable ? "Applies only when the game reports exactly the same vehicle ID and model." : "The game gives this vehicle no unique ID, so it cannot be recognized."} checked={remember && identifiable} disabled={!identifiable} onChange={setRemember} />}
-        <div className="flex justify-end gap-2">
-          <Button onClick={onClose}>Cancel</Button>
-          <Button tone="primary" busy={busy} onClick={() => void save(chosen)}>
-            Save
-          </Button>
-        </div>
-      </div>
-    </Dialog>
   );
 }

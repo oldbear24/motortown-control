@@ -11,7 +11,6 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/oldbear24/motortown-control/internal/shared/drive"
-	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
 
 // Processor turns new samples into trips. Its queue is the "dirty" flag in the database,
@@ -21,6 +20,7 @@ type Processor struct {
 	// roads remembers up to which sample a session was added to the map. It only saves
 	// work: after a restart, the pieces are offered again and ignored by the database.
 	roads map[string]int64
+	buf   drive.Buffer
 }
 
 // NewProcessor creates a processor.
@@ -43,7 +43,7 @@ func (p *Processor) ProcessDirty() (int, error) {
 type sampleRow struct {
 	Sequence   int64          `db:"sequence"`
 	CapturedAt types.DateTime `db:"capturedAt"`
-	Data       string         `db:"data"`
+	Data       []byte         `db:"data"`
 }
 
 func loadPoints(app core.App, session string, from int64) ([]drive.Point, error) {
@@ -56,12 +56,11 @@ func loadPoints(app core.App, session string, from int64) ([]drive.Point, error)
 	}
 	pts := make([]drive.Point, 0, len(rows))
 	for _, r := range rows {
-		var s protocol.Sample
-		if err := json.Unmarshal([]byte(r.Data), &s); err != nil {
+		p, err := drive.Decode(r.Sequence, r.CapturedAt.Time(), r.Data)
+		if err != nil {
 			return nil, err
 		}
-		s.Sequence = r.Sequence
-		pts = append(pts, drive.FromSample(&s, r.CapturedAt.Time()))
+		pts = append(pts, p)
 	}
 	return pts, nil
 }
@@ -84,7 +83,10 @@ func (p *Processor) process(session *core.Record) error {
 			}
 		}
 	}
-	pts, err := loadPoints(p.app, session.Id, from)
+	if rebuild {
+		p.buf.Drop(session.Id)
+	}
+	pts, err := p.buf.Points(session.Id, from, func(next int64) ([]drive.Point, error) { return loadPoints(p.app, session.Id, next) })
 	if err != nil {
 		return err
 	}
@@ -113,12 +115,23 @@ func (p *Processor) process(session *core.Record) error {
 		if err := saveRoads(tx, session.GetString("company"), pieces); err != nil {
 			return err
 		}
+		current, err := tx.FindRecordById("sessions", session.Id)
+		if err != nil { // the organization was deleted
+			return err
+		}
 		for i, t := range trips {
 			index := base + i
 			if slices.Contains(excluded, index) {
 				continue
 			}
-			if err := saveTrip(tx, session, byIndex[index], index, t, pts, rebuild); err != nil {
+			// Income or a vehicle may have been entered while this was calculated.
+			trip := byIndex[index]
+			if trip != nil {
+				if trip, err = tx.FindRecordById("trips", trip.Id); err != nil {
+					continue // deleted meanwhile
+				}
+			}
+			if err := saveTrip(tx, current, trip, index, t, pts, rebuild); err != nil {
 				return err
 			}
 		}
@@ -132,7 +145,7 @@ func (p *Processor) process(session *core.Record) error {
 			}
 		}
 		// Samples that arrived while calculating leave the session dirty.
-		_, err := tx.DB().Update("sessions", dbx.Params{"dirty": false, "rebuild": false},
+		_, err = tx.DB().Update("sessions", dbx.Params{"dirty": false, "rebuild": false},
 			dbx.HashExp{"id": session.Id, "sampleCount": session.GetInt("sampleCount"), "endedAt": session.GetString("endedAt")}).Execute()
 		return err
 	})
@@ -141,9 +154,15 @@ func (p *Processor) process(session *core.Record) error {
 	}
 	if !open {
 		delete(p.roads, session.Id)
-	} else if n := len(trips); n > 0 {
-		p.roads[session.Id] = pts[trips[n-1].Last].Seq
+		p.buf.Drop(session.Id)
+		return nil
 	}
+	done := 0
+	if n := len(trips); n > 0 {
+		p.roads[session.Id] = pts[trips[n-1].Last].Seq
+		done = trips[n-1].Last // the last point itself may still become the end of the track
+	}
+	p.buf.Keep(session.Id, from, pts, done)
 	return nil
 }
 
@@ -168,7 +187,7 @@ func saveTrip(tx core.App, session, r *core.Record, index int, t drive.Trip, pts
 		"durationS": t.DurationS, "movingS": t.MovingS, "pausedS": t.PausedS, "distanceM": t.DistanceM,
 		"distanceMethod": t.DistanceMethod, "odometerDistanceM": t.OdometerM, "maxSpeedKmh": t.MaxSpeedKmh,
 		"avgMovingSpeedKmh": t.AvgMovingKmh, "fuelUsedL": t.FuelUsedL, "energyUsedKwh": t.EnergyUsedKwh,
-		"balanceChange": t.BalanceChange, "quality": t.Quality,
+		"balanceChange": t.BalanceChange, "quality": t.Quality, "condition": t.Condition,
 	})
 	if err := tx.Save(r); err != nil {
 		return err
@@ -178,13 +197,30 @@ func saveTrip(tx core.App, session, r *core.Record, index int, t drive.Trip, pts
 			return err
 		}
 	}
+	// While a trip grows, the points stored before stay the same.
+	var done int64
+	if err := tx.DB().Select("COALESCE(MAX([[sequence]]), 0)").From("trip_breadcrumbs").Where(dbx.HashExp{"trip": r.Id}).Row(&done); err != nil {
+		return err
+	}
 	now := types.NowDateTime().String()
 	for _, b := range drive.Downsample(pts[t.First:t.Last+1], !t.Active) {
-		metrics, err := json.Marshal(b.TrackMetrics())
+		if b.Seq <= done {
+			continue
+		}
+		if b.Data == nil { // cannot happen while trips only grow, but never store a wrong point
+			if err := tx.DB().Select("data").From("telemetry_samples").Where(dbx.HashExp{"session": session.Id, "sequence": b.Seq}).Row(&b.Data); err != nil {
+				return err
+			}
+		}
+		metrics, err := b.Metrics()
 		if err != nil {
 			return err
 		}
-		position, err := json.Marshal(b.Pos)
+		var stored *drive.StoredPosition
+		if b.Pos != nil {
+			stored = &drive.StoredPosition{Position: *b.Pos, Via: b.Via}
+		}
+		position, err := json.Marshal(stored)
 		if err != nil {
 			return err
 		}

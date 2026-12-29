@@ -1,5 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import { TestApp } from "./agent";
+import { world } from "./zip";
 
 test.describe.configure({ mode: "serial" });
 test.setTimeout(150_000);
@@ -26,11 +27,11 @@ test("the app works without an account", async () => {
   await expect(page.getByRole("heading", { name: "DEMO Semi Truck" })).toBeVisible();
   await expect(page.getByText("Coolant temperature").first()).toBeVisible();
   await expect(page.getByRole("list", { name: "Axles from front to rear" }).getByRole("listitem")).toHaveCount(3);
-  await expect(page.getByText("Torque")).toBeVisible();
+  await expect(page.getByText("Torque").first()).toBeVisible();
   // The styles of the shared components are part of the app build.
   const sign = page.getByRole("img", { name: "Speed limit 90 km/h" });
   expect(await sign.evaluate((e) => [getComputedStyle(e).width, getComputedStyle(e).borderRadius !== "0px"])).toEqual(["80px", true]);
-  await expect(page.getByText("Surroundings")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Surroundings" }).first()).toBeVisible();
   await open("Map");
   await expect(page.locator(".vehicle-marker", { hasText: "You" })).toContainText("km/h");
   await expect(page.locator(".leaflet-driven-pane")).toHaveAttribute("data-pieces", /^[1-9]\d+$/, { timeout: 60_000 });
@@ -50,6 +51,16 @@ test("a drive survives closing the app", async () => {
   await trip.getByRole("button").click();
   await expect(page.getByText("Measured from positions")).toBeVisible();
   await expect(page.locator(".leaflet-trail-pane path").first()).toBeAttached();
+  // Every value of the drive can be looked up, also tyre wear, and wear over all trips.
+  await page.getByRole("button", { name: "Tyres and brakes" }).click();
+  await expect(page.getByRole("figure", { name: /Wear, rear axle/ })).toBeVisible();
+  await page.getByRole("slider").fill("1");
+  await expect(page.getByText("Transmission", { exact: true })).toBeVisible();
+  await expect(page.locator(".leaflet-route-pane path")).toBeAttached();
+  await open("Condition");
+  await expect(page.getByRole("figure", { name: /Wear, front axle/ })).toBeVisible();
+  await page.getByRole("table", { name: "Condition by trip" }).getByRole("button").click();
+  await expect(page.getByText("Measured from positions")).toBeVisible();
 });
 
 test("it is connected through the browser and sends the earlier drive", async ({ browser, baseURL }) => {
@@ -85,9 +96,16 @@ test("it is connected through the browser and sends the earlier drive", async ({
   await expect(web.getByRole("row", { name: /DEMO Semi Truck/ })).toBeVisible({ timeout: 45_000 });
   app.drive(1);
   await web.goto(`${baseURL}/driving`);
-  await expect(web.getByText("Tyres and brakes")).toBeVisible();
+  await expect(web.getByRole("heading", { name: "Tyres and brakes" })).toBeVisible();
   await expect(web.getByRole("list", { name: "Axles from front to rear" }).getByRole("listitem")).toHaveCount(3);
+  // The map that the organization imports appears in the app too.
+  await web.goto(`${baseURL}/agents`);
+  await web.getByLabel("World file").setInputFiles({ name: "world.zip", mimeType: "application/zip", buffer: world(await web.screenshot()) });
+  await expect(web.getByText(/^Test Island imported/)).toBeVisible();
   await web.context().close();
+  await open("Map");
+  await expect(page.locator("img.world-image")).toHaveCount(2, { timeout: 45_000 });
+  await expect.poll(() => page.locator("img.world-image").first().evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
 });
 
 test("disconnecting returns to local recording", async () => {
@@ -95,6 +113,8 @@ test("disconnecting returns to local recording", async () => {
   await page.getByRole("button", { name: "Disconnect" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
   await expect(page.getByRole("heading", { name: "Connect to an organization" })).toBeVisible();
+  await open("Map");
+  await expect(page.locator("img.world-image")).toHaveCount(0); // it belongs to the organization
   await open("Driving");
   await expect(page.getByRole("heading", { name: "DEMO Tipper" })).toBeVisible();
   expect(problems.filter((p) => !p.includes("400"))).toEqual([]);

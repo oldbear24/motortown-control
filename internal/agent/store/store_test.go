@@ -144,10 +144,99 @@ func TestTripsGrowAndRoadsAreDrawnOnce(t *testing.T) {
 	if _, again, _ := s.Roads(cursor); len(again) != 0 {
 		t.Fatal("the same road was drawn twice")
 	}
-	raw, err := s.Track(trips[0].ID)
-	var track []TrackPoint
-	if err != nil || json.Unmarshal(raw, &track) != nil || len(track) < 50 || track[1].Break {
+	track, err := s.Track(trips[0].ID)
+	if err != nil || len(track) < 50 || track[1].Break {
 		t.Fatalf("%d points, %v", len(track), err)
+	}
+}
+
+// wear stores n seconds in which one tyre wears down from 10 to 20 percent.
+func wear(t *testing.T, s *Store, session string, n int, end time.Time, ended bool) {
+	t.Helper()
+	for i := range n {
+		o := providers.Output{SessionID: session, Ordinal: 1, Ended: ended && i == n-1, Sample: &protocol.Sample{Sequence: int64(i + 1), Source: protocol.SourceNativeUDP,
+			CapturedAt: end.Add(-time.Duration(n-1-i) * time.Second), Position: &protocol.Position{X: 20 * float64(i)}, SpeedKmh: protocol.Ptr(72.0), Horn: protocol.Ptr(false),
+			EngineDamage: protocol.Ptr(0.02), Wheels: []protocol.Wheel{{ForwardM: 2, RightM: -1, TireTempC: 80, BrakeTempC: 100 + float64(i), Damage: 0.1 + 0.1*float64(i)/float64(n-1)}, {ForwardM: 2, RightM: 1, Damage: 0.05}}}}
+		if err := s.Add(o); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func checkWear(t *testing.T, s *Store, points int) {
+	t.Helper()
+	trips, err := s.Trips(10)
+	if err != nil || len(trips) != 1 || trips[0].Condition == nil || len(trips[0].Condition.Wheels) != 2 {
+		t.Fatalf("%+v %v", trips, err)
+	}
+	if c := trips[0].Condition; c.Wheels[0].Start != 0.1 || c.Wheels[0].End != 0.2 || c.Wheels[1].End != 0.05 || *c.EngineEnd != 0.02 || *c.MaxBrakeC != 99+float64(points) {
+		t.Fatalf("%+v", c)
+	}
+	track, err := s.Track(trips[0].ID)
+	if err != nil || len(track) < points/5 {
+		t.Fatalf("%d points, %v", len(track), err)
+	}
+	var last struct {
+		Horn   *bool
+		Wheels []protocol.Wheel
+	}
+	if err := json.Unmarshal(track[len(track)-1].Metrics, &last); err != nil || len(last.Wheels) != 2 || last.Wheels[0].Damage != 0.2 || last.Horn == nil {
+		t.Fatalf("%s %v", track[len(track)-1].Metrics, err)
+	}
+}
+
+func TestTracksKeepEveryValue(t *testing.T) {
+	s := open(t, filepath.Join(t.TempDir(), "app.db"), 1<<30)
+	now := time.Now()
+	wear(t, s, "session-one", 101, now, false)
+	if err := s.Process(now); err != nil {
+		t.Fatal(err)
+	}
+	checkWear(t, s, 101) // while driving
+	if err := s.Add(providers.Output{SessionID: "session-one", Ordinal: 1, Ended: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Process(now); err != nil {
+		t.Fatal(err)
+	}
+	checkWear(t, s, 101)
+}
+
+// The database of version 0.2 kept few values per trip. They are added from the samples.
+func TestDatabaseOfVersion02(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.db")
+	now := time.Now()
+	s := open(t, path, 1<<30)
+	wear(t, s, "session-one", 101, now, true)
+	if err := s.Process(now); err != nil {
+		t.Fatal(err)
+	}
+	old := `[{"at":"2026-12-28T15:00:00Z","position":null,"metrics":{"speedKmh":50},"break":false}]`
+	for _, q := range []string{`ALTER TABLE trips DROP COLUMN version`, `UPDATE trips SET data = json_remove(data, '$.condition'), track = '` + old + `'`} {
+		if _, err := s.db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	id := "session-one.0"
+	s.Close()
+	s = open(t, path, 1<<30)
+	if track, err := s.Track(id); err != nil || len(track) != 1 {
+		t.Fatalf("the old form is not readable: %v", err)
+	}
+	if err := s.Process(now); err != nil {
+		t.Fatal(err)
+	}
+	checkWear(t, s, 101)
+
+	// Without samples, the old trip stays as it is.
+	if _, err := s.db.Exec(`UPDATE trips SET version = 0, track = '` + old + `'; DELETE FROM samples`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Process(now); err != nil {
+		t.Fatal(err)
+	}
+	if track, err := s.Track(id); err != nil || len(track) != 1 {
+		t.Fatalf("an old track was lost: %d points, %v", len(track), err)
 	}
 }
 

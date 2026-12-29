@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Dialog, FeedbackProvider, Status, useFeedback } from "../components/ui";
 import type { TrackPoint } from "../types";
 import { answerAddress } from "./auth/ConnectAppPage";
-import { axles } from "./driving/Dashboard";
+import { axles } from "./driving/values";
 import { CoolantMeter, LimitSign, Meter } from "./driving/gauges";
 import { gridStep } from "./map/worldMap";
 import { move, parseOptional, stopList } from "./routes/stops";
@@ -59,7 +59,7 @@ describe("the answer to the Windows app", () => {
 });
 
 describe("tracks", () => {
-  const point = (x: number | null, brk = false): TrackPoint => ({ at: "", position: x === null ? null : { x, y: 0, z: 0 }, break: brk, metrics: { speedKmh: 1, rpm: 1, fuelL: null, fuelPercent: null, energyKwh: null, coolantTempC: null } });
+  const point = (x: number | null, brk = false): TrackPoint => ({ at: "", position: x === null ? null : { x, y: 0, z: 0 }, break: brk, metrics: { speedKmh: 1 } });
   it("does not connect points across a gap", () => {
     expect(segments([point(1), point(2), point(50, true), point(51), point(null), point(60), point(61)])).toEqual([
       [{ x: 1, y: 0 }, { x: 2, y: 0 }],
@@ -67,6 +67,7 @@ describe("tracks", () => {
       [{ x: 60, y: 0 }, { x: 61, y: 0 }],
     ]);
     expect(segments([])).toEqual([]);
+    expect(segments([point(1), { ...point(9), via: [[4, 2], [6, 2]] }])).toEqual([[{ x: 1, y: 0 }, { x: 4, y: 2 }, { x: 6, y: 2 }, { x: 9, y: 0 }]]);
   });
 });
 
@@ -74,7 +75,7 @@ describe("route helpers", () => {
   it("reorders and prints stops", () => {
     expect(move(["a", "b", "c"], 0, 2)).toEqual(["b", "c", "a"]);
     expect(move(["a", "b"], 0, -1)).toEqual(["a", "b"]);
-    const stop = { x: 10.4, y: -5, label: "Mill", dwellSeconds: 20, action: "stop" as const, point: "" };
+    const stop = { x: 10.4, y: -5, label: "Mill", dwellSeconds: 20, action: "stop" as const, point: "", cargo: "", amount: null };
     expect(stopList("Line 7", [stop, { ...stop, label: "", dwellSeconds: 0 }], true)).toBe("Line 7\n1. Mill (X 10 m, Y -5 m, wait 20 s)\n2. Unnamed stop (X 10 m, Y -5 m)\nThen back to stop 1.");
   });
   it("keeps empty input unknown", () => {

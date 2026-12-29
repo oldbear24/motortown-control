@@ -3,7 +3,8 @@ export const UNAVAILABLE = "Not available";
 
 export function num(value: number | null | undefined, decimals = 0): string | null {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;
-  return value.toLocaleString("en-GB", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const text = value.toLocaleString("en-GB", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return /[1-9]/.test(text) ? text : text.replace("-", ""); // no "-0.0"
 }
 
 export function withUnit(value: number | null | undefined, unit: string, decimals = 0): string {

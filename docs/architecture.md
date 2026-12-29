@@ -40,8 +40,9 @@ survives a restart. A trip starts with movement and ends after 10 minutes of sta
 session. Movements under 100 m are ignored. Distance comes from positions, else the odometer, else speed over time, and the
 method is stored. Jumps that are impossible at the reported speed are not counted. Rising fuel is a refuel.
 
-Tracks are thinned to points at least 5 s and 5 m apart. They replace the per-minute rollups suggested by the plan: they
-carry the same measures at a finer resolution and also feed the charts.
+Tracks keep all values every 5 s while driving and every 30 s while standing, plus the positions in between, so the line follows the road. They
+replace the per-minute rollups suggested by the plan. The condition of the vehicle is stored with the trip and outlives its track. Points of open
+drives stay in memory (`drive.Buffer`), so only new samples are read.
 
 ## Windows app (`cmd/app`, `internal/agent`)
 
@@ -64,4 +65,5 @@ interface of the Windows app and shares these components.
 
 Measured on the development PC with `make load` (40 s, 2026-12-28): 10 PCs at 1 Hz with full tyre data and 20 dashboards. All 8,000
 updates arrived; median 22 ms, 95 % within 231 ms, slowest 904 ms. The database grows by about 2.3 KB per sample, or about 2 GB if ten
-people drove for 24 hours, which is also where the default retention stops it. The one-hour run of the test matrix is open.
+people drove for 24 hours, which is also where the default retention stops it. Since schema 3, a sample of a vehicle with six wheels takes 2.6 KB, and tracks take 1.7 MB per hour of
+driving; `APP_TRACK_RETENTION` (30 days) limits them. Adding 15 samples to a drive of 2 hours takes 13 ms. The one-hour run of the test matrix is open.

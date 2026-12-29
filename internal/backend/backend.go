@@ -25,6 +25,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
 	"github.com/oldbear24/motortown-control/internal/backend/routing"
 	"github.com/oldbear24/motortown-control/internal/backend/trips"
+	"github.com/oldbear24/motortown-control/internal/backend/worlds"
 )
 
 // Register installs all hooks, routes and jobs.
@@ -53,6 +54,7 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		trips.Register(se)
 		trips.RegisterTeam(se, agents)
 		routing.Register(se)
+		worlds.Register(se)
 		discord.Register(se)
 		g := se.Router.Group(kit.Prefix)
 		g.GET("/health", kit.Handle(health)).BindFunc(kit.NoActivityLog())

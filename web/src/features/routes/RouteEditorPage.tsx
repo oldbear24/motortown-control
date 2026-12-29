@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "../../app/context";
 import { Button, Check, Copy, Input, Loaded, Notice, Select, TextArea, cx, useFeedback } from "../../components/ui";
 import { call, errorText, pb } from "../../lib/api";
@@ -8,6 +8,7 @@ import { UNAVAILABLE, distance, duration, num } from "../../lib/format";
 import type { Assumptions, MapPoint, Preview, Route, RouteStop, Stop } from "../../types";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import { useMapLayers } from "../map/useMapLayers";
+import { type RouteDraft, cargoName, recipeText, useEconomy } from "../production/economy";
 import { cleanStop } from "./RoutesPage";
 import { move, parseOptional, stopList } from "./stops";
 
@@ -35,6 +36,8 @@ interface Draft {
 
 export default function RouteEditorPage() {
   const { id = "new" } = useParams();
+  // The production page hands over a prepared route.
+  const prepared = (useLocation().state as { draft?: RouteDraft } | null)?.draft;
   const saved = useQuery({
     queryKey: ["route", id],
     enabled: id !== "new",
@@ -45,11 +48,13 @@ export default function RouteEditorPage() {
       stops: await pb.collection("route_stops").getFullList<RouteStop>({ filter: pb.filter("route = {:id}", { id }), sort: "order" }),
     }),
   });
-  if (id === "new") return <Editor key="new" />;
+  if (id === "new") return <Editor key="new" initial={prepared?.stops} prepared={prepared} />;
   return <Loaded query={saved}>{(d) => <Editor key={d.route.updated} route={d.route} initial={d.stops.map(cleanStop)} />}</Loaded>;
 }
 
-function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
+const none: Stop[] = [];
+
+function Editor({ route, initial = none, prepared }: { route?: Route; initial?: Stop[]; prepared?: RouteDraft }) {
   const { company, can } = useApp();
   const { say, fail } = useFeedback();
   const navigate = useNavigate();
@@ -58,9 +63,10 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
   const layers = useMapLayers(map, { places: true, roads: true }, !initial.length);
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [dirty, setDirty] = useState(false);
+  const [dirty, setDirty] = useState(!!prepared);
+  const { economy } = useEconomy(company.id);
   const [draft, setDraft] = useState<Draft>(() => ({
-    name: route?.name ?? "", type: route?.type ?? "bus", status: route?.status ?? "draft", loop: route?.loop ?? true, notes: route?.notes ?? "", graph: route?.graph ?? "",
+    name: route?.name ?? prepared?.name ?? "", type: route?.type ?? prepared?.type ?? "bus", status: route?.status ?? "draft", loop: route?.loop ?? prepared?.loop ?? true, notes: route?.notes ?? "", graph: route?.graph ?? "",
     assumptions: Object.fromEntries(assumptionFields.map(([k]) => [k, route?.assumptions?.[k] == null ? "" : String(route.assumptions[k])])),
     stops: initial,
   }));
@@ -85,6 +91,14 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
   });
   const legs = stops.length > 1 ? preview.data?.legs : undefined;
 
+  // The imported places that fit to the kind of route.
+  const places = useMemo(() => {
+    if (!economy) return [];
+    if (draft.type === "bus") return economy.stops.map((s) => ({ ...s, lines: [] as string[] }));
+    if (draft.type === "cargo") return [...economy.sites.values()].map((s) => ({ name: s.name, x: s.x, y: s.y, lines: (s.recipes ?? []).slice(0, 5).map((r) => recipeText(economy, r)) }));
+    return [];
+  }, [economy, draft.type]);
+  const cargos = useMemo(() => (economy ? [...economy.cargos.values()].sort((a, b) => a.name.localeCompare(b.name, "en")) : []), [economy]);
   useEffect(() => {
     document.title = `${route?.name ?? "New route"} – Motor Town Fleet`;
   }, [route]);
@@ -95,10 +109,11 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
   }, [map]);
   useEffect(() => {
     if (!map) return;
-    const add = (at: { x: number; y: number }, place?: MapPoint) => {
-      setDraft((d) => ({ ...d, stops: [...d.stops, { x: Math.round(at.x), y: Math.round(at.y), label: place?.label ?? "", dwellSeconds: 0, action: "stop", point: place?.id ?? "" }] }));
+    const add = (at: { x: number; y: number }, place?: Pick<MapPoint, "label" | "id">) => {
+      setDraft((d) => ({ ...d, stops: [...d.stops, newStop(at, place, d.type === "cargo" ? (d.stops.at(-1)?.action === "load" ? "unload" : "load") : "stop")] }));
       setDirty(true);
     };
+    map.setSites(places.map((p) => ({ x: p.x, y: p.y, title: p.name, lines: p.lines })), can.plan ? (s) => add(s, { label: s.title.slice(0, 80), id: "" }) : undefined);
     map.onPlace = can.plan ? (p) => add(p, p) : null;
     map.onClick = !can.plan ? null : (at) => {
       // A click close to a known place means that place. "Close" is measured on the screen.
@@ -106,7 +121,7 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
       if (near && near.d < 24) add(near.p, near.p);
       else add(at);
     };
-  }, [map, layers.points, can.plan]);
+  }, [map, layers.points, places, can.plan]);
   useEffect(() => {
     map?.setRoute(stops, legs ?? [], selected, setSelected, can.plan ? (i, p) => setStop(i, { x: Math.round(p.x), y: Math.round(p.y), point: "" }) : undefined);
   }, [map, stops, legs, selected, can.plan]);
@@ -176,8 +191,14 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
           <section aria-label="Stops">
             <div className="mb-2 flex items-center justify-between">
               <h2>Stops</h2>
-              {can.plan && <Button onClick={() => update({ stops: [...stops, { x: 0, y: 0, label: "", dwellSeconds: 0, action: "stop", point: "" }] })}>Add stop</Button>}
+              {can.plan && <Button onClick={() => update({ stops: [...stops, newStop({ x: 0, y: 0 })] })}>Add stop</Button>}
             </div>
+            {can.plan && places.length > 0 && (
+              <select aria-label="Add a known place" value="" onChange={(e) => { const p = places[Number(e.target.value)]; if (p) { update({ stops: [...stops, newStop(p, { label: p.name.slice(0, 80), id: "" }, draft.type === "cargo" ? (stops.at(-1)?.action === "load" ? "unload" : "load") : "stop")] }); map?.panTo(p); } }} className="mb-3 min-h-10 w-full rounded-md border border-line bg-surface px-3 pt-0.5">
+                <option value="">{draft.type === "bus" ? "Add a bus stop…" : "Add a production site…"}</option>
+                {places.map((p, n) => ({ p, n })).sort((a, b) => a.p.name.localeCompare(b.p.name, "en")).map(({ p, n }) => <option key={n} value={n}>{p.name}</option>)}
+              </select>
+            )}
             {/* The list reads like a line diagram: one line, one dot per stop. */}
             <ol>
               {stops.map((s, i) => {
@@ -202,12 +223,25 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
                           </>
                         )}
                       </div>
+                      {s.cargo && (s.action === "load" || s.action === "unload") && (
+                        <p className="px-1.5 text-sm font-semibold">{s.action === "load" ? "Load" : "Unload"} {s.amount ? `${num(s.amount)} × ` : ""}{cargoName(economy, s.cargo)}</p>
+                      )}
                       {selected === i && (
                         <fieldset disabled={!can.plan} className="my-2 grid grid-cols-2 gap-3 rounded-md bg-ground p-3">
                           <Input label="X (m)" type="number" value={s.x} onChange={(e) => setStop(i, { x: Number(e.target.value), point: "" })} />
                           <Input label="Y (m)" type="number" value={s.y} onChange={(e) => setStop(i, { y: Number(e.target.value), point: "" })} />
                           <Select label="Action" value={s.action || "stop"} onChange={(e) => setStop(i, { action: e.target.value as Stop["action"] })} options={actions} />
                           <Input label="Wait (s)" type="number" min={0} max={86400} value={s.dwellSeconds} onChange={(e) => setStop(i, { dwellSeconds: Math.max(0, Number(e.target.value)) })} />
+                          {(s.action === "load" || s.action === "unload") && (
+                            <>
+                              {cargos.length ? (
+                                <Select label="Cargo" value={s.cargo} onChange={(e) => setStop(i, { cargo: e.target.value })} options={[["", "Not chosen"], ...(s.cargo && !cargos.some((c) => c.id === s.cargo) ? [[s.cargo, s.cargo] as [string, string]] : []), ...cargos.map((c): [string, string] => [c.id, c.name])]} />
+                              ) : (
+                                <Input label="Cargo" maxLength={64} value={s.cargo} onChange={(e) => setStop(i, { cargo: e.target.value })} />
+                              )}
+                              <Input label="Amount" type="number" min={1} value={s.amount ?? ""} onChange={(e) => setStop(i, { amount: Number(e.target.value) > 0 ? Number(e.target.value) : null })} />
+                            </>
+                          )}
                         </fieldset>
                       )}
                       {leg && (
@@ -232,12 +266,16 @@ function Editor({ route, initial = [] }: { route?: Route; initial?: Stop[] }) {
             </div>
             <TextArea label="Notes" maxLength={2000} value={draft.notes} onChange={(e) => update({ notes: e.target.value })} />
           </fieldset>
-          {stops.length > 0 && <Copy text={stopList(draft.name, stops, loop)} label="Copy stop list for the game" />}
+          {stops.length > 0 && <Copy text={stopList(draft.name, stops, loop, (c) => cargoName(economy, c))} label="Copy stop list for the game" />}
           {!layers.graphs.length && <Notice tone="info">Without road data, only straight lines are possible. An administrator can add roads under App.</Notice>}
         </div>
       </form>
     </div>
   );
+}
+
+function newStop(at: { x: number; y: number }, place?: Pick<MapPoint, "label" | "id">, action: Stop["action"] = "stop"): Stop {
+  return { x: Math.round(at.x), y: Math.round(at.y), label: place?.label ?? "", dwellSeconds: 0, action, point: place?.id ?? "", cargo: "", amount: null };
 }
 
 function Mini({ label, children, ...rest }: { label: string; children: string; disabled?: boolean; onClick: () => void }) {

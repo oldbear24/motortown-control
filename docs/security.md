@@ -6,12 +6,13 @@
   realtime subscriber. Independently, a hook rejects a changed company and any relation into another one. Tests try every
   collection and route with a second organization, a guest and an agent token.
 - **Roles:** owner, administrator, dispatcher, driver. The pages hide what a role cannot do, but only the server decides.
-- **The app** (an "agent" for the server) can upload, and read the live state and driven roads that its user sees on the shared map.
+- **The app** (an "agent" for the server) can upload, and read the live state, driven roads and map images that its user sees on the shared map.
   Organization and driver come from the server's records, never from the request. It has no access to collections, and removing a
   member revokes their PCs in the same transaction.
 - **Location:** members see each other's position by design, and the invitation says so before joining. When somebody turns
   sharing off, the server drops the position before storing anything and clears the current one. Earlier tracks remain until
-  those trips are deleted. Speed, vehicle and trip totals stay visible.
+  those trips are deleted. Direction and movement forces are dropped too, because the shape of the way could be drawn from them. The other
+  values, such as speed, steering and tyres, stay visible.
 
 ## Secrets
 
@@ -42,6 +43,7 @@ use a long password. The server never opens a browser. Whoever can read the log 
 - Anybody with the invitation link can join until it is used up. Withdraw links that got into the wrong hands.
 - Driven roads do not say who drove there or when. A member's roads stay on the map when they leave; an administrator can clear them.
 - The app cannot tell the game's packets from those of another program on the same PC. A member can falsify their own data.
+- Imported world files are checked strictly: sizes, image types, references and numbers. Their texts are shown as text only.
 - Organizations can add images to their map. The project does not check whether they are allowed to use them.
 - PocketBase 0.40 contains `disintegration/imaging`, which can crash on crafted TIFF files; no fix exists. TIFF uploads are
   not accepted, and only administrators can upload images.

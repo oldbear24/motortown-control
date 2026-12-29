@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Upgrades a real 0.1.0 container with data to a newer image, as an operator would.
+"""Upgrades a published version with data to a newer image, as an operator would.
 
-    python3 scripts/upgrade-test.py NEW_VERSION
+    python3 scripts/upgrade-test.py OLD_VERSION NEW_VERSION
 
 Uses the Compose file for Coolify and a proxy container, because that file opens no port.
 """
@@ -49,13 +49,13 @@ def wait(what, check, seconds=60):
     raise SystemExit("timeout: " + what)
 
 
-def main(new):
+def main(old, new):
     try:
-        print("- 0.1.0 with an account, a paired agent and a trip")
-        compose("0.1.0", "up", "-d", "--wait", "--wait-timeout", "120")
+        print("-", old, "with an account, a paired agent and a trip")
+        compose(old, "up", "-d", "--wait", "--wait-timeout", "120")
         subprocess.run(["docker", "run", "-d", "--name", "upgrade-proxy", "--network", PROJECT + "_default", "-p", "18091:80", "caddy:2-alpine",
                         "caddy", "reverse-proxy", "--from", ":80", "--to", "fleet:8090"], check=True, capture_output=True)
-        compose("0.1.0", "exec", "-T", "fleet", "/app/server", "create-user", "old@example.test", "Old", stdin="an old password\n")
+        compose(old, "exec", "-T", "fleet", "/app/server", "create-user", "old@example.test", "Old", stdin="an old password\n")
         time.sleep(2)
         token = login()
         company = call("POST", "/api/fleet/v1/companies", token, {"name": "Old Lines"})["id"]
@@ -63,9 +63,10 @@ def main(new):
         agent = call("POST", "/api/fleet/v1/agents/pair", body={"code": code, "name": "PC", "platform": "test", "version": "0.1.0"})["token"]
         now = dt.datetime.now(dt.timezone.utc)
         iso = lambda t: t.isoformat().replace("+00:00", "Z")
-        batch = {"schemaVersion": 1, "batchId": "batch-0001", "agentSessionId": "session-0001", "sessionOrdinal": 1, "sentAt": iso(now), "sessionEnded": True,
+        details = {} if old == "0.1.0" else {"engineDamage": 0.02, "wheels": [{"f": 2, "r": side, "tire": 80, "brake": 150, "damage": 0.25} for side in (-1, 1)]}
+        batch = {"schemaVersion": 2 if details else 1, "batchId": "batch-0001", "agentSessionId": "session-0001", "sessionOrdinal": 1, "sentAt": iso(now), "sessionEnded": True,
                  "samples": [{"sequence": i + 1, "capturedAt": iso(now - dt.timedelta(seconds=59 - i)), "source": "native_udp", "isDriving": True,
-                              "speedKmh": 72.0, "position": {"x": 20.0 * i, "y": 5.0, "z": 0.0}} for i in range(60)]}
+                              "speedKmh": 72.0, "position": {"x": 20.0 * i, "y": 5.0, "z": 0.0}, **details} for i in range(60)]}
         call("POST", "/api/fleet/v1/agents/telemetry", agent, batch)
         trips = lambda t: call("GET", "/api/collections/trips/records", t)["items"]
         before = wait("trip", lambda: trips(token))[0]
@@ -81,6 +82,11 @@ def main(new):
         roads = wait("driven roads", lambda: call("GET", f"/api/fleet/v1/map/driven?company={company}", token)["lines"])
         after = trips(token)
         assert len(after) == 1 and after[0]["id"] == before["id"] and after[0]["distanceM"] == before["distanceM"] and after[0]["earnings"] == 700, after
+        if details:  # the new version finds tyre wear in the samples of the old one
+            trip = wait("condition", lambda: next((x for x in trips(token) if x.get("condition")), None))
+            assert trip["condition"]["wheels"][0]["end"] == 0.25, trip
+            track = call("GET", f"/api/fleet/v1/trips/{trip['id']}/track", token)["points"]
+            assert len(track[0]["metrics"]["wheels"]) == 2, track[0]
         call("POST", "/api/fleet/v1/agents/heartbeat", agent, {"sentAt": iso(dt.datetime.now(dt.timezone.utc)), "version": "0.1.0", "platform": "test", "gameState": "no_data",
              "detectedFormat": "", "lastPacketAt": None, "packetsReceived": 0, "packetsInvalid": 0, "queuedSamples": 0, "droppedSamples": 0, "uploadLatencyMs": None,
              "listenAddress": "", "demoMode": False, "capabilities": []})
@@ -92,4 +98,4 @@ def main(new):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2])

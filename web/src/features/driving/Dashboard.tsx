@@ -1,14 +1,13 @@
 import type { ReactNode } from "react";
-import { TimeChart } from "../../components/charts";
 import { Panel, cx } from "../../components/ui";
 import { UNAVAILABLE, clock, distance, gear, lapTime, num, withUnit, words } from "../../lib/format";
-import type { Metrics, Wheel } from "../../types";
+import type { Position, VehicleRef, Wheel } from "../../types";
+import { AllValues } from "./AllValues";
 import { CoolantMeter, LimitSign, Meter } from "./gauges";
-
-type Values = Partial<Metrics>;
+import { type Values, axles } from "./values";
 
 /** The current values of one vehicle. Used by the website and by the Windows app. */
-export function Dashboard({ title, subtitle, status, m }: { title: ReactNode; subtitle: ReactNode; status: ReactNode; m: Values }) {
+export function Dashboard({ title, subtitle, status, m, vehicle, position }: { title: ReactNode; subtitle: ReactNode; status: ReactNode; m: Values; vehicle?: VehicleRef | null; position?: Position | null }) {
   const electric = m.energyKwh != null;
   return (
     <>
@@ -66,6 +65,13 @@ export function Dashboard({ title, subtitle, status, m }: { title: ReactNode; su
               <Lamp on={m.limiterKmh !== undefined} text={`Limiter ${num(m.limiterKmh) ?? ""}`} />
               <Lamp on={m.highBeam || m.headlight} text={m.highBeam ? "High beam" : "Lights"} />
               <Lamp on={!!m.turnSignal} text={m.turnSignal === "hazard" ? "Hazard lights" : `${words(m.turnSignal) ?? "Turn"} signal`} />
+              <Lamp on={m.brakeLights} text="Brake lights" />
+              <Lamp on={m.horn} text="Horn" />
+              <Lamp on={m.abs} text="ABS" />
+              <Lamp on={m.tractionControl} text="Traction control" />
+              <Lamp on={m.revLimiter} text="Rev limiter" />
+              <Lamp on={m.wrongWay} text="Wrong way" />
+              <Lamp on={m.ignition === false} text="Ignition off" />
             </p>
           </Panel>
           <Panel title="Tyres and brakes">{m.wheels?.length ? <Wheels wheels={m.wheels} /> : <p className="text-soft">{UNAVAILABLE}</p>}</Panel>
@@ -99,6 +105,12 @@ export function Dashboard({ title, subtitle, status, m }: { title: ReactNode; su
           />
         </Panel>
       )}
+      <details className="rounded-lg border border-line bg-surface">
+        <summary className="px-4 py-3 text-lg font-bold sm:px-5">All values from the game</summary>
+        <div className="border-t border-line p-4 sm:p-5">
+          <AllValues m={m} vehicle={vehicle} position={position} />
+        </div>
+      </details>
     </>
   );
 }
@@ -134,17 +146,6 @@ function Lamp({ on, text }: { on: boolean | undefined; text: string }) {
   return <span className="rounded bg-sign-soft px-2 pt-1 pb-0.5 text-sm font-semibold">{text}</span>;
 }
 
-/** Groups wheels into axles, front first. Wheels of one axle differ by centimetres only. */
-export function axles(wheels: Wheel[]): Wheel[][] {
-  const out: Wheel[][] = [];
-  for (const w of [...wheels].sort((a, b) => b.f - a.f || a.r - b.r)) {
-    const last = out.at(-1);
-    if (last?.[0] && Math.abs(last[0].f - w.f) < 0.3) last.push(w);
-    else out.push([w]);
-  }
-  return out.map((a) => a.sort((x, y) => x.r - y.r));
-}
-
 /** The vehicle from above: each row is an axle, the front is at the top. */
 export function Wheels({ wheels }: { wheels: Wheel[] }) {
   return (
@@ -171,27 +172,5 @@ function WheelTile({ w }: { w: Wheel }) {
       <dt>Wear</dt>
       <dd className={worn ? "text-bad" : ""}>{num(w.damage * 100)} %</dd>
     </dl>
-  );
-}
-
-export interface HistoryPoint {
-  at: string;
-  sample: Metrics;
-}
-
-export function HistoryCharts({ points, title = "Last 10 minutes" }: { points: HistoryPoint[]; title?: string }) {
-  const series = (pick: (s: Metrics) => number | null | undefined) => points.map((p) => ({ at: Date.parse(p.at), value: pick(p.sample) ?? null }));
-  const hottest = (s: Metrics) => (s.wheels?.length ? Math.max(...s.wheels.map((w) => w.tire)) : null);
-  return (
-    <Panel title={title}>
-      <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-        <TimeChart title="Speed" unit="km/h" points={series((s) => s.speedKmh)} />
-        <TimeChart title="Engine speed" unit="rpm" points={series((s) => s.rpm)} />
-        <TimeChart title="Coolant temperature" unit="°C" decimals={1} points={series((s) => s.coolantTempC)} />
-        <TimeChart title="Fuel" unit="%" decimals={1} points={series((s) => s.fuelPercent)} />
-        {points.some((p) => p.sample.powerKw !== undefined) && <TimeChart title="Power" unit="kW" points={series((s) => s.powerKw)} />}
-        {points.some((p) => p.sample.wheels?.length) && <TimeChart title="Hottest tyre" unit="°C" points={series(hottest)} />}
-      </div>
-    </Panel>
   );
 }
