@@ -24,13 +24,19 @@ type Map struct {
 	Attribution string          `json:"attribution"`
 }
 
+// World is what the app knows about the map of the organization.
+type World struct {
+	Maps   []Map           `json:"maps"`
+	Places json.RawMessage `json:"places"` // points of interest, shown as the server sent them
+}
+
 // Source is the server.
 type Source interface {
-	Maps(ctx context.Context) ([]Map, error)
+	Maps(ctx context.Context) (*World, error)
 	MapFile(ctx context.Context, id string, w io.Writer) error
 }
 
-const index = "index.json"
+const index = "world.json"
 
 // The names come from the server and become file names here.
 var safe = regexp.MustCompile(`^[A-Za-z0-9_]{1,120}\.(png|jpg|jpeg|webp)$`)
@@ -41,25 +47,31 @@ type Folder struct {
 	mu  sync.Mutex
 }
 
-// List returns the stored images.
-func (f *Folder) List() []Map {
+// World returns the stored copy.
+func (f *Folder) World() *World {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.list()
+	return f.world()
 }
 
-func (f *Folder) list() []Map {
-	out := []Map{}
+func (f *Folder) world() *World {
+	w := &World{}
 	raw, err := os.ReadFile(filepath.Join(f.Dir, index))
-	if err != nil || json.Unmarshal(raw, &out) != nil {
-		return []Map{}
+	if err != nil || json.Unmarshal(raw, w) != nil {
+		w = &World{}
 	}
-	return out
+	if w.Maps == nil {
+		w.Maps = []Map{}
+	}
+	if len(w.Places) == 0 || string(w.Places) == "null" {
+		w.Places = json.RawMessage("[]")
+	}
+	return w
 }
 
 // Path returns the file of an image, or "".
 func (f *Folder) Path(id string) string {
-	for _, m := range f.List() {
+	for _, m := range f.World().Maps {
 		if m.ID == id && safe.MatchString(m.File) {
 			return filepath.Join(f.Dir, m.File)
 		}
@@ -70,15 +82,15 @@ func (f *Folder) Path(id string) string {
 // Sync loads new images and removes those that the organization does not have any more.
 // valid tells whether the source is still the right one when everything is loaded.
 func (f *Folder) Sync(ctx context.Context, s Source, valid func() bool) error {
-	maps, err := s.Maps(ctx)
+	w, err := s.Maps(ctx)
 	if err != nil {
 		return err
 	}
 	if err := os.MkdirAll(f.Dir, 0o700); err != nil {
 		return err
 	}
-	maps = slices.DeleteFunc(maps, func(m Map) bool { return !safe.MatchString(m.File) })
-	for _, m := range maps {
+	w.Maps = slices.DeleteFunc(w.Maps, func(m Map) bool { return !safe.MatchString(m.File) })
+	for _, m := range w.Maps {
 		name := filepath.Join(f.Dir, m.File)
 		if _, err := os.Stat(name); err == nil {
 			continue
@@ -87,7 +99,7 @@ func (f *Folder) Sync(ctx context.Context, s Source, valid func() bool) error {
 			return err
 		}
 	}
-	raw, err := json.Marshal(maps)
+	raw, err := json.Marshal(w)
 	if err != nil {
 		return err
 	}
@@ -96,8 +108,8 @@ func (f *Folder) Sync(ctx context.Context, s Source, valid func() bool) error {
 	if !valid() {
 		return nil // disconnected meanwhile
 	}
-	for _, old := range f.list() {
-		if safe.MatchString(old.File) && !slices.ContainsFunc(maps, func(m Map) bool { return m.File == old.File }) {
+	for _, old := range f.world().Maps {
+		if safe.MatchString(old.File) && !slices.ContainsFunc(w.Maps, func(m Map) bool { return m.File == old.File }) {
 			_ = os.Remove(filepath.Join(f.Dir, old.File))
 		}
 	}
@@ -121,7 +133,7 @@ func load(ctx context.Context, s Source, id, name string) error {
 func (f *Folder) Clear() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	for _, m := range f.list() {
+	for _, m := range f.world().Maps {
 		if safe.MatchString(m.File) {
 			_ = os.Remove(filepath.Join(f.Dir, m.File))
 		}

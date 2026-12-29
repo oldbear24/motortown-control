@@ -28,6 +28,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/transport"
 	"github.com/oldbear24/motortown-control/internal/agent/udp"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
+	"github.com/oldbear24/motortown-control/internal/shared/warn"
 )
 
 const (
@@ -35,6 +36,8 @@ const (
 	heartbeatEvery = 10 * time.Second
 	statusEvery    = 2 * time.Second
 	processEvery   = 10 * time.Second
+	warnEvery      = 2 * time.Second
+	warnPause      = 15 * time.Minute
 	mapsEvery      = 10 * time.Minute
 	mapsWanted     = 10 * time.Second // while somebody looks at the map
 	rotateBefore   = 30 * 24 * time.Hour
@@ -50,6 +53,7 @@ type Options struct {
 	DemoVariant int
 	Log         *slog.Logger
 	OnStatus    func(diagnostics.Status) // called about every two seconds
+	Beep        func()                   // plays the tone of a warning; nil is silent
 	NoReceive   bool                     // only manage the connection; Run must not be called
 }
 
@@ -83,6 +87,9 @@ type Engine struct {
 	hurry        chan struct{} // asks for an early upload
 	maps         chan struct{} // asks for the map images
 	mapsAt       time.Time
+	warnings     []warn.Warning
+	warned       map[string]time.Time // last tone of each kind
+	rangeM       *float64
 }
 
 // Open prepares everything that can fail: settings, database and UDP port.
@@ -202,6 +209,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	wg.Go(func() { every(ctx, time.Duration(e.cfg.UploadMillis)*time.Millisecond, e.hurry, upload) })
 	wg.Go(func() { every(ctx, heartbeatEvery, e.wake, e.heartbeat) })
 	wg.Go(func() { every(ctx, time.Hour, nil, e.rotate) })
+	wg.Go(func() { every(ctx, warnEvery, nil, e.warn) })
 	wg.Go(func() { every(ctx, mapsEvery, e.maps, e.loadMaps) })
 	wg.Go(func() { every(ctx, statusEvery, nil, func(context.Context) { e.publish(false) }) })
 	wg.Go(func() {
@@ -379,8 +387,10 @@ func (e *Engine) updateGame(now time.Time) {
 
 // Live is the newest packet with every value the game sent.
 type Live struct {
-	Sample *protocol.Sample `json:"sample"`
-	AgeMs  int64            `json:"ageMs"`
+	Sample   *protocol.Sample `json:"sample"`
+	AgeMs    int64            `json:"ageMs"`
+	Warnings []warn.Warning   `json:"warnings"`
+	RangeM   *float64         `json:"rangeM"` // how far the fuel lasts
 }
 
 // Idle returns how long the game has not sent anything.
@@ -393,10 +403,44 @@ func (e *Engine) Idle() time.Duration {
 	return time.Since(e.packetAt)
 }
 
+// warn looks for new warnings while driving and plays a tone for each of them.
+func (e *Engine) warn(context.Context) {
+	l := e.Live()
+	if l.Sample == nil || time.Since(l.Sample.CapturedAt) > staleAfter || (l.Sample.Paused != nil && *l.Sample.Paused) {
+		e.mu.Lock()
+		e.warnings, e.rangeM = nil, nil
+		e.mu.Unlock()
+		return
+	}
+	var rangeM *float64
+	if t := e.Store.Current(); t != nil {
+		rangeM = warn.Range(l.Sample, t.FuelUsedL, t.EnergyUsedKwh, t.DistanceM)
+	}
+	list := warn.Check(l.Sample, rangeM)
+	e.mu.Lock()
+	e.warnings, e.rangeM = list, rangeM
+	fresh := false
+	if e.warned == nil {
+		e.warned = map[string]time.Time{}
+	}
+	for _, w := range list {
+		// A value that moves around its limit must not play a tone again and again.
+		if last, ok := e.warned[w.Kind]; !ok || time.Since(last) > warnPause {
+			fresh = true
+			e.warned[w.Kind] = time.Now()
+		}
+	}
+	sound := e.cfg.Sound
+	e.mu.Unlock()
+	if fresh && sound && e.Beep != nil {
+		e.Beep()
+	}
+}
+
 // Live returns the current values, or an empty value before the first packet.
 func (e *Engine) Live() Live {
 	e.mu.Lock()
-	p, at := e.packet, e.packetAt
+	p, at, warnings, rangeM := e.packet, e.packetAt, e.warnings, e.rangeM
 	e.mu.Unlock()
 	if p == nil {
 		return Live{}
@@ -407,7 +451,7 @@ func (e *Engine) Live() Live {
 	}
 	s := providers.Normalize(p, source, true) // stays on this PC, so the balance may be shown
 	s.CapturedAt = at.UTC()
-	return Live{Sample: &s, AgeMs: time.Since(at).Milliseconds()}
+	return Live{Sample: &s, AgeMs: time.Since(at).Milliseconds(), Warnings: warnings, RangeM: rangeM}
 }
 
 // ---- uploading
@@ -621,6 +665,23 @@ func (e *Engine) Team(ctx context.Context) (json.RawMessage, error) {
 	return nil, nil
 }
 
+// Orders returns the open jobs of the organization and the driver's own ones, or nil
+// without a connection.
+func (e *Engine) Orders(ctx context.Context) (json.RawMessage, error) {
+	if l := e.current(); l != nil {
+		return l.client.Orders(ctx)
+	}
+	return nil, nil
+}
+
+// ChangeOrder takes, releases or finishes a job.
+func (e *Engine) ChangeOrder(ctx context.Context, id, action string) error {
+	if l := e.current(); l != nil {
+		return l.client.ChangeOrder(ctx, id, action)
+	}
+	return errors.New("the app is not connected")
+}
+
 // TeamRoads returns the organization's driven roads, or nil without a connection.
 func (e *Engine) TeamRoads(ctx context.Context, after int64) (json.RawMessage, error) {
 	if l := e.current(); l != nil {
@@ -629,15 +690,15 @@ func (e *Engine) TeamRoads(ctx context.Context, after int64) (json.RawMessage, e
 	return nil, nil
 }
 
-// MapImages returns the map images on this PC and looks for newer ones soon.
-func (e *Engine) MapImages() []maps.Map {
+// World returns the map on this PC and looks for a newer one soon.
+func (e *Engine) World() *maps.World {
 	e.mu.Lock()
 	old := time.Since(e.mapsAt) > mapsWanted
 	e.mu.Unlock()
 	if old {
 		poke(e.maps)
 	}
-	return e.Maps.List()
+	return e.Maps.World()
 }
 
 // loadMaps copies the organization's map images to this PC.

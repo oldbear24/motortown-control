@@ -101,9 +101,21 @@ test("it is connected through the browser and sends the earlier drive", async ({
   await web.goto(`${baseURL}/agents`);
   await web.getByLabel("World file").setInputFiles({ name: "world.zip", mimeType: "application/zip", buffer: world(await web.screenshot()) });
   await expect(web.getByText(/^Test Island imported/)).toBeVisible();
+  await web.goto(`${baseURL}/production?cargo=Coil`);
+  await web.getByRole("button", { name: "Create 2 jobs for members" }).click();
+  await expect(web.getByRole("heading", { name: "Open jobs" })).toBeVisible();
   await web.context().close();
+  await open("Jobs");
+  await page.getByRole("listitem").filter({ hasText: "30 × Coal" }).getByRole("button", { name: "Take job" }).click({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "My jobs" })).toBeVisible();
+  await open("Driving");
+  await expect(page.getByText("30 × Coal, Coal Pit to Steel Mill")).toBeVisible();
+  await page.getByRole("button", { name: "Large gauges" }).click();
+  await expect(page.getByText("Job: 30 × Coal, Coal Pit to Steel Mill")).toBeVisible();
+  await page.keyboard.press("Escape");
   await open("Map");
   await expect(page.locator("img.world-image")).toHaveCount(2, { timeout: 45_000 });
+  await expect(page.locator(".place-marker")).toHaveCount(1);
   await expect.poll(() => page.locator("img.world-image").first().evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(100);
 });
 

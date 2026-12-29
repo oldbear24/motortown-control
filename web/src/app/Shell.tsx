@@ -12,6 +12,8 @@ const icons: Record<string, string> = {
   Fleet: "M2 7h12v9H2zM14 10h4l4 3v3h-8zM6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
   Routes: "M6 20a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM18 8a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM8 18h7a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h7",
   Production: "M3 20V9l5 3V9l5 3V9l5 3v8zM3 20h18M18 12V4h3v16M7 16h2M12 16h2",
+  Jobs: "M4 7h16v13H4zM9 7V4h6v3M8 13l3 3 5-6",
+  Ranking: "M4 20v-7h5v7M9.500 20V8h5v12M15 20v-5h5v5M3 20h18",
   Condition: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v6M12 15v6M3 12h6M15 12h6",
   Trips: "M4 4v16h16M7 15l4-5 3 3 5-7",
   Analytics: "M5 20V11M12 20V4M19 20v-6",
@@ -19,8 +21,8 @@ const icons: Record<string, string> = {
   Organization: "M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 3-6 6-6s6 2 6 6M16 11a2.500 2.500 0 1 0 0-5M17 14c2.500.500 4 2.500 4 6",
 };
 const nav: [string, string][] = [
-  ["/", "Overview"], ["/map", "Map"], ["/driving", "Driving"], ["/fleet", "Fleet"], ["/routes", "Routes"], ["/production", "Production"],
-  ["/trips", "Trips"], ["/condition", "Condition"], ["/analytics", "Analytics"], ["/agents", "App"], ["/organization", "Organization"],
+  ["/", "Overview"], ["/map", "Map"], ["/driving", "Driving"], ["/fleet", "Fleet"], ["/routes", "Routes"], ["/production", "Production"], ["/jobs", "Jobs"],
+  ["/trips", "Trips"], ["/condition", "Condition"], ["/ranking", "Ranking"], ["/analytics", "Analytics"], ["/agents", "App"], ["/organization", "Organization"],
 ];
 const mobile = new Set(["Overview", "Map", "Driving", "Fleet"]);
 

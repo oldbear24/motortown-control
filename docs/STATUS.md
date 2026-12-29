@@ -19,6 +19,7 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 
 | Date | Change | Effect |
 |---|---|---|
+| 2026-12-29 | Jobs, warnings, driven distances, second screen, ranking, points of interest | Loading and unloading are derived from the weight; thresholds of our own are named in the code and the manual |
 | 2026-12-29 | The app updates itself | Signed updates from the own server or GitHub ([ADR 0008](decisions/0008-automatic-updates.md)) |
 | 2026-12-28 | Users create organizations themselves and invite others; members see each other's information and location | Shared map moved into the core. Every member may pair their own agent ([ADR 0004](decisions/0004-organizations-and-location-sharing.md)) |
 | 2026-12-28 | Coolant temperature is displayed | Live gauge, trip chart, and the game's own overheating flag |
@@ -64,7 +65,8 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Every value that the app can send is stored in the history and shown on the pages | Pass: compared field by field |
 | A published map against the recorded drive | The drive lies on the road, in the right lane |
 | Linking a vehicle with a negative ID, restart, next drive | Pass in the browser and on the server |
-| Browser tests: 27, for the website, sign-in, maps, production, linking, history and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
+| Jobs: loading, unloading, coupling a trailer, lost cargo, two deliveries, hidden position, foreign organizations | Pass with simulated weights. **Not yet seen with real cargo:** the recording had an empty trailer |
+| Browser tests: 28, for the website, sign-in, maps, production, linking, history and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |

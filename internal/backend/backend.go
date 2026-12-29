@@ -22,6 +22,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/jobs"
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	_ "github.com/oldbear24/motortown-control/internal/backend/migrations" // registers the schema
+	"github.com/oldbear24/motortown-control/internal/backend/orders"
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
 	"github.com/oldbear24/motortown-control/internal/backend/routing"
 	"github.com/oldbear24/motortown-control/internal/backend/trips"
@@ -55,6 +56,7 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		trips.RegisterTeam(se, agents)
 		routing.Register(se)
 		worlds.Register(se)
+		orders.Register(se, agents)
 		discord.Register(se)
 		g := se.Router.Group(kit.Prefix)
 		g.GET("/health", kit.Handle(health)).BindFunc(kit.NoActivityLog())

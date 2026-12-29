@@ -21,13 +21,20 @@ type Processor struct {
 	// work: after a restart, the pieces are offered again and ignored by the database.
 	roads map[string]int64
 	buf   drive.Buffer
+	// previous is the last point before a session, see before().
+	previous map[string]*drive.Point
+	// Completed are jobs that were finished since the last call of ProcessDirty.
+	Completed []*core.Record
 }
 
 // NewProcessor creates a processor.
-func NewProcessor(app core.App) *Processor { return &Processor{app: app, roads: map[string]int64{}} }
+func NewProcessor(app core.App) *Processor {
+	return &Processor{app: app, roads: map[string]int64{}, previous: map[string]*drive.Point{}}
+}
 
 // ProcessDirty handles all sessions with new data and returns their number.
 func (p *Processor) ProcessDirty() (int, error) {
+	p.Completed = nil
 	sessions, err := p.app.FindRecordsByFilter("sessions", "dirty = true", "lastReceivedAt", 200, 0)
 	if err != nil {
 		return 0, err
@@ -93,6 +100,18 @@ func (p *Processor) process(session *core.Record) error {
 	open := session.GetDateTime("endedAt").IsZero()
 	trips := drive.Compute(pts, open)
 
+	cargo := pts
+	if from == 0 {
+		if last := p.before(session); last != nil {
+			cargo = append([]drive.Point{*last}, pts...)
+		}
+	}
+	handlings := drive.Handlings(cargo, open)
+	first := from
+	if len(pts) > 0 {
+		first = pts[0].Seq
+	}
+
 	var excluded []int
 	_ = session.UnmarshalJSONField("excludedTrips", &excluded)
 	byIndex := map[int]*core.Record{}
@@ -111,6 +130,7 @@ func (p *Processor) process(session *core.Record) error {
 		pieces = append(pieces, drive.RoadPieces(path)...)
 	}
 
+	var completed []*core.Record
 	err = p.app.RunInTransaction(func(tx core.App) error {
 		if err := saveRoads(tx, session.GetString("company"), pieces); err != nil {
 			return err
@@ -144,6 +164,9 @@ func (p *Processor) process(session *core.Record) error {
 				}
 			}
 		}
+		if completed, err = saveHandlings(tx, current, handlings, first); err != nil {
+			return err
+		}
 		// Samples that arrived while calculating leave the session dirty.
 		_, err = tx.DB().Update("sessions", dbx.Params{"dirty": false, "rebuild": false},
 			dbx.HashExp{"id": session.Id, "sampleCount": session.GetInt("sampleCount"), "endedAt": session.GetString("endedAt")}).Execute()
@@ -152,8 +175,10 @@ func (p *Processor) process(session *core.Record) error {
 	if err != nil {
 		return err
 	}
+	p.Completed = append(p.Completed, completed...)
 	if !open {
 		delete(p.roads, session.Id)
+		delete(p.previous, session.Id)
 		p.buf.Drop(session.Id)
 		return nil
 	}
@@ -187,7 +212,7 @@ func saveTrip(tx core.App, session, r *core.Record, index int, t drive.Trip, pts
 		"durationS": t.DurationS, "movingS": t.MovingS, "pausedS": t.PausedS, "distanceM": t.DistanceM,
 		"distanceMethod": t.DistanceMethod, "odometerDistanceM": t.OdometerM, "maxSpeedKmh": t.MaxSpeedKmh,
 		"avgMovingSpeedKmh": t.AvgMovingKmh, "fuelUsedL": t.FuelUsedL, "energyUsedKwh": t.EnergyUsedKwh,
-		"balanceChange": t.BalanceChange, "quality": t.Quality, "condition": t.Condition,
+		"balanceChange": t.BalanceChange, "quality": t.Quality, "condition": t.Condition, "stats": t.Stats,
 	})
 	if err := tx.Save(r); err != nil {
 		return err

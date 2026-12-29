@@ -128,6 +128,9 @@ func (c *Client) do(ctx context.Context, method, path string, auth bool, body io
 		return &Error{Kind: Transient, Message: "the connection was interrupted"}
 	}
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
+		if out == nil {
+			return nil
+		}
 		if err := json.Unmarshal(answer, out); err != nil {
 			return &Error{Kind: Transient, Status: res.StatusCode, Message: "unexpected answer; is this the right server address?"}
 		}
@@ -205,18 +208,28 @@ func (c *Client) Driven(ctx context.Context, after int64) (out json.RawMessage, 
 
 const maxFile = 41 << 20
 
-// Maps lists the organization's map images.
-func (c *Client) Maps(ctx context.Context) ([]maps.Map, error) {
-	var out struct {
-		Maps []maps.Map `json:"maps"`
-	}
+// Maps describes the organization's map.
+func (c *Client) Maps(ctx context.Context) (*maps.World, error) {
+	var out maps.World
 	err := c.get(ctx, "/agents/maps", true, &out)
-	return out.Maps, err
+	return &out, err
 }
 
 // MapFile writes a map image to w.
 func (c *Client) MapFile(ctx context.Context, id string, w io.Writer) error {
 	return c.get(ctx, "/agents/maps/"+url.PathEscape(id), true, w)
+}
+
+// Orders returns the jobs that the driver can take or has taken.
+func (c *Client) Orders(ctx context.Context) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := c.get(ctx, "/agents/orders", true, &out)
+	return out, err
+}
+
+// ChangeOrder applies an action to a job.
+func (c *Client) ChangeOrder(ctx context.Context, id, action string) error {
+	return c.post(ctx, "/agents/orders/"+url.PathEscape(id)+"/"+url.PathEscape(action), true, struct{}{}, nil)
 }
 
 // Unpair revokes the agent's own credential.

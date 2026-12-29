@@ -2,8 +2,13 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { type Theme, applyTheme, currentTheme } from "../app/theme";
 import { Button, Check, Empty, Input, Loaded, Notice, Page, Panel, Select, Status, Table, cx, useFeedback } from "../components/ui";
 import { type ConditionTrip, Change, ConditionView, tripDate, worst } from "../features/condition/ConditionView";
+import { Cockpit } from "../features/cockpit/Cockpit";
 import { Dashboard } from "../features/driving/Dashboard";
 import { History } from "../features/driving/History";
+import { TripStatsPanel } from "../features/driving/TripStats";
+import { Warnings } from "../features/driving/Warnings";
+import { jobText, progress } from "../features/jobs/jobs";
+import { PlaceToggles, usePlaces } from "../features/map/places";
 import { WorldMapView, useWorldMap } from "../features/map/WorldMapView";
 import type { VehicleMarker } from "../features/map/worldMap";
 import { methodText, segments } from "../features/trips/track";
@@ -11,18 +16,20 @@ import { corners, firstView } from "../lib/coords";
 import { age, dateTime, distance, duration, num, withUnit } from "../lib/format";
 import { ageSeconds, defaultThresholds, describe, freshness } from "../lib/freshness";
 import type { Position, TrackPoint } from "../types";
-import { type AppState, type LiveSample, type LocalTrip, local, useAppState, useHistory, useLive, useMaps, useRoads, useTeam, useTrack, useTrips } from "./local";
+import { type AppState, type LiveSample, type LocalOrder, type LocalTrip, local, useAppState, useHistory, useLive, useLocalOrders, useLocalWorld, useRoads, useTeam, useTrack, useTrips } from "./local";
 import { UpdateNotice, UpdateSettings } from "./Updates";
 
 const none: TrackPoint[] = [];
 
-type View = "drive" | "map" | "trips" | "condition" | "connect";
-const views: [View, string][] = [["drive", "Driving"], ["map", "Map"], ["trips", "Trips"], ["condition", "Condition"], ["connect", "Connection"]];
+type View = "drive" | "map" | "jobs" | "trips" | "condition" | "connect";
+const views: [View, string][] = [["drive", "Driving"], ["map", "Map"], ["jobs", "Jobs"], ["trips", "Trips"], ["condition", "Condition"], ["connect", "Connection"]];
 
 export function DesktopApp() {
   const state = useAppState();
   const [view, setView] = useState<View>("drive");
   const [trip, setTrip] = useState("");
+  const [cockpit, setCockpit] = useState(false);
+  if (cockpit) return <LocalCockpit connected={state.data?.connected === true} close={() => setCockpit(false)} />;
   return (
     <div className="flex h-dvh flex-col sm:flex-row">
       <aside className="shrink-0 bg-[#0b5cad] p-2 sm:w-56">
@@ -45,7 +52,8 @@ export function DesktopApp() {
           <Loaded query={state}>
             {(s) => (
               <>
-                {view === "drive" && <DriveView s={s} />}
+                {view === "drive" && <DriveView s={s} openCockpit={() => setCockpit(true)} />}
+                {view === "jobs" && <JobsView s={s} />}
                 {view === "map" && <MapView s={s} />}
                 {view === "trips" && <TripsView open={trip} setOpen={setTrip} />}
                 {view === "condition" && <CarView show={(id) => { setTrip(id); setView("trips"); }} />}
@@ -75,8 +83,82 @@ function SideStatus({ s }: { s: AppState }) {
   );
 }
 
-function DriveView({ s }: { s: AppState }) {
+function LocalCockpit({ connected, close }: { connected: boolean; close: () => void }) {
   const live = useLive();
+  const orders = useLocalOrders(connected);
+  const job = orders.data?.orders.find((o) => o.mine);
+  const fresh = !!live.data?.sample && live.data.ageMs < 5000;
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && !document.fullscreenElement && close();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [close]);
+  return <Cockpit m={fresh && live.data?.sample ? live.data.sample : {}} rangeM={live.data?.rangeM} warnings={live.data?.warnings} job={job && `Job: ${jobText(job)}`} status={fresh ? "Live" : "Waiting for the game"} onClose={close} />;
+}
+
+function JobsView({ s }: { s: AppState }) {
+  const orders = useLocalOrders(s.connected);
+  const { say, fail } = useFeedback();
+  const [busy, setBusy] = useState("");
+  if (!s.connected)
+    return (
+      <Page title="Jobs">
+        <Empty title="Jobs come from your organization"><p>Connect the app to see and take them.</p></Empty>
+      </Page>
+    );
+  const act = async (o: LocalOrder, action: string, text: string) => {
+    setBusy(o.id);
+    try {
+      await local("POST", `/orders/${o.id}/${action}`);
+      say(text);
+      await orders.refetch();
+    } catch (e) {
+      fail(e);
+    }
+    setBusy("");
+  };
+  return (
+    <Page title="Jobs" intro="A job completes itself when your cargo is unloaded at the destination and you drive away.">
+      {orders.data?.sharePosition === false && <Notice tone="info">You hide your position, so your deliveries are not detected. Mark your jobs as done yourself.</Notice>}
+      <Loaded query={orders}>
+        {(data) => {
+          const list = data?.orders ?? [];
+          if (!list.length) return <Empty title="No open jobs"><p>Somebody who plans in your organization can create jobs on the website.</p></Empty>;
+          return [true, false].map((mine) => {
+            const part = list.filter((o) => o.mine === mine);
+            return part.length > 0 && (
+              <Panel key={String(mine)} title={mine ? "My jobs" : "Open jobs"}>
+                <ul className="divide-y divide-line">
+                  {part.map((o) => (
+                    <li key={o.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                      <div>
+                        <p className="font-semibold">{jobText(o)}</p>
+                        <p className="text-soft">{o.mine ? progress(o) : [o.chain, o.note].filter(Boolean).join(". ")}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        {o.mine ? (
+                          <>
+                            <Button busy={busy === o.id} onClick={() => void act(o, "done", "Job done")}>Mark as done</Button>
+                            <Button tone="quiet" onClick={() => void act(o, "release", "The job is open again")}>Give back</Button>
+                          </>
+                        ) : <Button tone="primary" busy={busy === o.id} onClick={() => void act(o, "take", "The job is yours")}>Take job</Button>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            );
+          });
+        }}
+      </Loaded>
+    </Page>
+  );
+}
+
+function DriveView({ s, openCockpit }: { s: AppState; openCockpit: () => void }) {
+  const live = useLive();
+  const orders = useLocalOrders(s.connected);
+  const job = orders.data?.orders.find((o) => o.mine);
   const history = useHistory();
   const sample = live.data?.sample;
   const fresh = !!sample && (live.data?.ageMs ?? 0) < 5000;
@@ -98,8 +180,10 @@ function DriveView({ s }: { s: AppState }) {
       </Page>
     );
   return (
-    <Page title="Driving">
-      <Dashboard title={sample.vehicleRef?.name || "Unknown vehicle"} subtitle={sample.moneyBalance == null ? "" : `Your money: ${num(sample.moneyBalance)}`} m={fresh ? sample : {}} vehicle={sample.vehicleRef} position={fresh ? sample.position : null} status={fresh ? <Status tone={sample.paused ? "warn" : "good"}>{sample.paused ? "Game paused" : (sample.speedKmh ?? 0) >= 2 ? "Driving" : "Stopped"}</Status> : <Status tone="idle">Not driving now</Status>} />
+    <Page title="Driving" actions={<Button onClick={openCockpit}>Large gauges</Button>}>
+      <Warnings list={fresh ? live.data?.warnings : null} />
+      {job && <Panel title="My job"><p className="font-semibold">{jobText(job)}</p><p className="text-soft">{progress(job)}</p></Panel>}
+      <Dashboard rangeM={fresh ? live.data?.rangeM : null} title={sample.vehicleRef?.name || "Unknown vehicle"} subtitle={sample.moneyBalance == null ? "" : `Your money: ${num(sample.moneyBalance)}`} m={fresh ? sample : {}} vehicle={sample.vehicleRef} position={fresh ? sample.position : null} status={fresh ? <Status tone={sample.paused ? "warn" : "good"}>{sample.paused ? "Game paused" : (sample.speedKmh ?? 0) >= 2 ? "Driving" : "Stopped"}</Status> : <Status tone="idle">Not driving now</Status>} />
       <History title="Last 10 minutes" points={history.data ?? none} />
     </Page>
   );
@@ -125,8 +209,9 @@ function MapView({ s }: { s: AppState }) {
   const roads = useRoads("/roads");
   const teamRoads = useRoads("/team/roads", s.connected);
   const team = useTeam(s.connected);
-  const maps = useMaps();
-  useEffect(() => map?.setImages(maps.data ?? []), [map, maps.data]);
+  const world = useLocalWorld();
+  useEffect(() => map?.setImages(world.data?.images ?? []), [map, world.data]);
+  const places = usePlaces(map, world.data?.places);
   const [follow, setFollow] = useState(true);
   const [fitted, setFitted] = useState(false);
   const sample: LiveSample | null | undefined = live.data?.sample;
@@ -166,7 +251,7 @@ function MapView({ s }: { s: AppState }) {
       <h1 className="sr-only">Map</h1>
       <div className="relative min-h-[50dvh] flex-1">
         <WorldMapView onReady={setMap} label="Map of the roads you have driven" />
-        {ready && !lines.length && !maps.data?.length && <p className="absolute top-3 left-3 z-[500] max-w-80 rounded-md bg-surface px-3 py-2 text-sm shadow">This map draws itself: roads appear as you drive them.</p>}
+        {ready && !lines.length && !world.data?.images.length && <p className="absolute top-3 left-3 z-[500] max-w-80 rounded-md bg-surface px-3 py-2 text-sm shadow">This map draws itself: roads appear as you drive them.</p>}
       </div>
       <section aria-label="Drivers" className="w-full shrink-0 overflow-y-auto border-line bg-surface p-4 lg:w-72 lg:border-l">
         <div className="grid gap-3">
@@ -175,6 +260,7 @@ function MapView({ s }: { s: AppState }) {
             <Button disabled={!vehicles.length} onClick={() => { setFollow(false); map?.fit(vehicles); }}>Vehicles</Button>
             <Button disabled={!known.length} onClick={() => { setFollow(false); map?.fit([...known, ...vehicles]); }}>Whole map</Button>
           </div>
+          <PlaceToggles places={places} />
         </div>
         {s.connected ? (
           <>
@@ -254,8 +340,8 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
   const { say, fail, confirm } = useFeedback();
   const [map, setMap] = useWorldMap();
   const roads = useRoads("/roads");
-  const maps = useMaps();
-  useEffect(() => map?.setImages(maps.data ?? []), [map, maps.data]);
+  const world = useLocalWorld();
+  useEffect(() => map?.setImages(world.data?.images ?? []), [map, world.data]);
   const track = useTrack(trip.id, trip.endedAt);
   const parts = useMemo(() => segments(track.data ?? []), [track.data]);
   useEffect(() => map?.setDriven(roads.data?.lines ?? []), [map, roads.data]);
@@ -290,6 +376,7 @@ function TripView({ trip, back }: { trip: LocalTrip; back: () => void }) {
           <div><dt>Fuel used</dt><dd>{trip.energyUsedKwh !== null ? withUnit(trip.energyUsedKwh, "kWh", 1) : withUnit(trip.fuelUsedL, "L", 1)}</dd></div>
         </dl>
       </Panel>
+      <Panel title="Consumption and driving style"><TripStatsPanel trip={trip} /></Panel>
       <History title="During the trip" points={track.data ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} />
     </Page>
   );
@@ -369,6 +456,7 @@ function ConnectView({ s }: { s: AppState }) {
       <Section title="App">
         {s.settings.autostartAvailable && <Check label="Start with Windows" hint="The app waits in the notification area next to the clock." checked={s.settings.autostart} onChange={(on) => void act(() => local("POST", "/settings", { autostart: on }), on ? "The app starts with Windows" : "The app does not start with Windows")} />}
         <Check label="Send my money balance too" hint="Off by default. The balance is always visible to you on this PC." checked={s.settings.shareMoney} onChange={(on) => void act(() => local("POST", "/settings", { shareMoney: on }), "Saved. It applies after the next start.")} />
+        <Check label="Play a tone for warnings" hint="You hear it in the game too, for example when the coolant gets hot or a tyre is worn." checked={s.settings.sound} onChange={(on) => void act(() => local("POST", "/settings", { sound: on }), "Saved")} />
         <UpdateSettings s={s} />
         <div className="w-56">
           <Select label="Appearance" value={theme} onChange={(e) => { const t = e.target.value as Theme; setTheme(t); applyTheme(t); }} options={[["system", "Automatic"], ["light", "Day"], ["dark", "Night"]]} />

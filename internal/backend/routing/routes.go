@@ -20,6 +20,7 @@ const (
 	graphLimit   = 20 << 20
 	maxStops     = 100
 	defaultSnapM = 75.0
+	siteSnapM    = 200.0 // factories are large, and roads are recorded up to their gate only
 )
 
 var actions = []string{"", "stop", "load", "unload", "refuel", "waypoint"}
@@ -30,6 +31,7 @@ func Register(se *core.ServeEvent) {
 	g := se.Router.Group(kit.Prefix)
 	g.POST("/routes/preview", kit.Handle(func(e *core.RequestEvent) error { return preview(e, limit) }))
 	g.POST("/routes/save", kit.Handle(saveRoute))
+	g.POST("/routes/distances", kit.Handle(distances))
 	g.POST("/route-graphs", kit.Handle(uploadGraph))
 	g.GET("/route-graphs/{id}/geometry", kit.Handle(geometry))
 }
@@ -132,7 +134,15 @@ func preview(e *core.RequestEvent, limit *kit.Limiter) error {
 		}
 	}
 	var graph *Graph
-	if in.Graph != "" {
+	fallback := in.Graph == Driven
+	if fallback {
+		if in.SnapM == nil {
+			snap = siteSnapM
+		}
+		if graph, err = loadDriven(e.App, in.Company); err != nil {
+			return err
+		}
+	} else if in.Graph != "" {
 		r, err := e.App.FindRecordById("route_graphs", in.Graph)
 		if err != nil || r.GetString("company") != in.Company {
 			return kit.ErrNotFound
@@ -140,12 +150,12 @@ func preview(e *core.RequestEvent, limit *kit.Limiter) error {
 		if graph, err = loadGraph(e.App, r); err != nil {
 			return err
 		}
-		if in.Objective == "time" && !graph.Timed {
-			return kit.Fail(http.StatusUnprocessableEntity, "objective_unavailable",
-				"This road graph has no speeds, so the fastest route cannot be calculated.")
-		}
 	}
-	return e.JSON(http.StatusOK, Build(in.Stops, in.Loop, graph, in.Objective == "time", snap, in.Assumptions))
+	if in.Objective == "time" && graph != nil && !graph.Timed {
+		return kit.Fail(http.StatusUnprocessableEntity, "objective_unavailable",
+			"These roads have no speeds, so the fastest route cannot be calculated.")
+	}
+	return e.JSON(http.StatusOK, Build(in.Stops, in.Loop, graph, in.Objective == "time", snap, fallback, in.Assumptions))
 }
 
 const cacheKey = "motortown.graph"
@@ -205,6 +215,10 @@ func saveRoute(e *core.RequestEvent) error {
 	if err := in.Assumptions.Validate(); err != nil {
 		return kit.BadRequest(err.Error())
 	}
+	driven := in.Graph == Driven
+	if driven {
+		in.Graph = "" // the relation is for imported roads
+	}
 	var route *core.Record
 	err = e.App.RunInTransaction(func(tx core.App) error {
 		if in.ID == "" {
@@ -225,7 +239,7 @@ func saveRoute(e *core.RequestEvent) error {
 			}
 		}
 		route.Load(map[string]any{"name": in.Name, "type": in.Type, "status": in.Status, "loop": in.Loop, "notes": in.Notes,
-			"graph": in.Graph, "assumptions": in.Assumptions, "stopCount": len(in.Stops), "updatedBy": user.Id})
+			"graph": in.Graph, "driven": driven, "assumptions": in.Assumptions, "stopCount": len(in.Stops), "updatedBy": user.Id})
 		if err := tx.Save(route); err != nil {
 			return err
 		}

@@ -108,7 +108,7 @@ export default function OverviewPage() {
                 ))}
               </ul>
             ) : (
-              <p className="text-soft">Low fuel and connection problems appear here.</p>
+              <p className="text-soft">Warnings, finished jobs and connection problems appear here.</p>
             )}
           </Panel>
         </div>

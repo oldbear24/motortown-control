@@ -1,6 +1,7 @@
 # Maps and roads
 
-**The map draws itself:** every road that a member drives appears on it and stays. This is the organization's own data and needs no
+**The map draws itself:** every road that a member drives appears on it and stays. Routes, production chains and jobs measure their distances along these
+roads; ways that nobody has driven yet are straight lines and marked as such. Bridges look like crossings, because the recording has no height. This is the organization's own data and needs no
 preparation. Roads from hidden positions are not drawn.
 
 The game's own map is not included, because it belongs to its developers. You can add images, road data or a complete world file. Import only
@@ -36,7 +37,7 @@ The zip file contains the images and `world.json`:
 
 ```json
 {
-  "format": 1, "name": "My island", "version": "1", "source": "Own drawing", "license": "Own work", "attribution": "",
+  "format": 2, "name": "My island", "version": "1", "source": "Own drawing", "license": "Own work", "attribution": "",
   "images": [ { "file": "map.webp", "widthPx": 2000, "heightPx": 1000, "minX": -1000, "minY": -500, "maxX": 1000, "maxY": 500 } ],
   "cargos": [ { "id": "ore", "name": "Iron ore", "massKg": 1000 }, { "id": "coil", "name": "Steel coil" } ],
   "sites": [
@@ -46,16 +47,19 @@ The zip file contains the images and `world.json`:
     { "id": "mill", "name": "Steel mill", "kind": "Factory", "x": 500, "y": 200,
       "recipes": [ { "in": [ { "of": ["ore"], "n": 20 } ], "out": [ { "of": ["coil"], "n": 1 } ], "seconds": 120 } ] }
   ],
-  "stops": [ { "name": "Town hall", "x": 10, "y": 20 } ]
+  "stops": [ { "name": "Town hall", "x": 10, "y": 20 } ],
+  "places": [ { "kind": "fuel", "name": "Harbour fuel", "x": 300, "y": -200, "note": "Diesel" }, { "kind": "town", "name": "Newport", "x": 200, "y": 200 } ]
 }
 ```
 
 - `minX` and `minY` are the left and upper edge of an image in metres. Several images of up to 3,000 pixels need less memory on phones than a big one.
 - `of` lists the kinds of cargo of which any will do. A recipe without `in` runs by itself. One without `out` uses the cargo up, or makes the site
   faster if `speed` is above 1.
+- `places` are points of interest (format 2, since version 0.4.0). Known kinds: `town`, `landmark`, `fuel`, `charger`, `car_wash`, `weigh_station`,
+  `dealer`, `parking_large`, `parking`, `house`, `race_track`. Others are shown with a general icon.
 - `accepts` is what can be delivered, `feeds` the sites that use it. That describes factories with separate ramps.
 
-At most 64 MB, 40 images, 2,000 kinds of cargo and 5,000 sites.
+At most 64 MB, 40 images, 2,000 kinds of cargo, 5,000 sites and 5,000 places.
 
 ## Roads
 

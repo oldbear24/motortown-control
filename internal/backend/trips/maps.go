@@ -33,7 +33,16 @@ func agentMaps(e *core.RequestEvent, a *pairing.Agent) error {
 		out = append(out, map[string]any{"id": m.Id, "file": m.GetString("image"), "width": m.GetInt("widthPx"), "height": m.GetInt("heightPx"),
 			"transform": json.RawMessage(transform), "attribution": credit})
 	}
-	return e.JSON(http.StatusOK, map[string]any{"maps": out})
+	places := json.RawMessage("[]")
+	if w, err := e.App.FindRecordsByFilter("worlds", "company = {:c}", "-created", 1, 0, dbx.Params{"c": a.Company.Id}); err == nil && len(w) > 0 {
+		var data struct {
+			Places json.RawMessage `json:"places"`
+		}
+		if json.Unmarshal([]byte(w[0].GetString("data")), &data) == nil && len(data.Places) > 0 && string(data.Places) != "null" {
+			places = data.Places
+		}
+	}
+	return e.JSON(http.StatusOK, map[string]any{"maps": out, "places": places})
 }
 
 func agentMapFile(e *core.RequestEvent, a *pairing.Agent) error {

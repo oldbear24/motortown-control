@@ -80,8 +80,9 @@ type Preview struct {
 }
 
 // Build calculates legs and estimates. graph may be nil. Points further than snapM from
-// the graph are reported instead of being attached to a distant road.
-func Build(stops []Stop, loop bool, graph *Graph, byTime bool, snapM float64, a Assumptions) Preview {
+// the graph are reported instead of being attached to a distant road. With fallback, legs
+// without a known road are straight lines, because the network is still growing.
+func Build(stops []Stop, loop bool, graph *Graph, byTime bool, snapM float64, fallback bool, a Assumptions) Preview {
 	var p Preview
 	n := len(stops)
 	legs := n - 1
@@ -89,7 +90,12 @@ func Build(stops []Stop, loop bool, graph *Graph, byTime bool, snapM float64, a 
 		legs = n
 	}
 	for i := range max(legs, 0) {
-		p.Legs = append(p.Legs, buildLeg(stops, i, (i+1)%n, graph, byTime, snapM, a))
+		leg := buildLeg(stops, i, (i+1)%n, graph, byTime, snapM, a)
+		if fallback && leg.Method == MethodNone {
+			leg = buildLeg(stops, i, (i+1)%n, nil, false, snapM, a)
+			leg.Problem = "not_driven_yet"
+		}
+		p.Legs = append(p.Legs, leg)
 	}
 	if len(p.Legs) == 0 {
 		return p

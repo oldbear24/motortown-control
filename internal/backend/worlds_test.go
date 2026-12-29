@@ -22,7 +22,7 @@ import (
 // smallWorld is fictional: a mine feeds a mill through its ore ramp.
 func smallWorld(name string) *worlds.World {
 	of := func(n float64, ids ...string) worlds.Amount { return worlds.Amount{Of: ids, N: n} }
-	return &worlds.World{Format: 1, Name: name, Version: "1", Source: "own drawing", License: "own",
+	return &worlds.World{Format: 2, Name: name, Version: "1", Source: "own drawing", License: "own",
 		Images: []worlds.Image{{File: "west.png", WidthPx: 40, HeightPx: 20, MinX: -400, MinY: -100, MaxX: 0, MaxY: 100}, {File: "east.png", WidthPx: 40, HeightPx: 20, MaxX: 400, MinY: -100, MaxY: 100}},
 		Data: worlds.Data{
 			Cargos: []worlds.Cargo{{ID: "Ore", Name: "Ore", MassKg: protocol.Ptr(1000.0)}, {ID: "Coil", Name: "Coil"}, {ID: "Fuel", Name: "Fuel"}},
@@ -31,7 +31,8 @@ func smallWorld(name string) *worlds.World {
 				{ID: "ramp", Name: "Ore Ramp", Kind: "Drop", X: 200, Y: 30, Accepts: []string{"Ore"}, Feeds: []string{"mill"}},
 				{ID: "mill", Name: "Mill", Kind: "Mill", X: 210, Y: 40, Recipes: []worlds.Recipe{{In: []worlds.Amount{of(20, "Ore")}, Out: []worlds.Amount{of(1, "Coil")}, Seconds: 120}}},
 			},
-			Stops: []worlds.Stop{{Name: "Town Hall", X: 5, Y: 5}},
+			Stops:  []worlds.Stop{{Name: "Town Hall", X: 5, Y: 5}},
+			Places: []worlds.Place{{Kind: "fuel", Name: "Fuel station", X: 50, Y: 0, Note: "Diesel"}, {Kind: "town", Name: "Northtown", X: 0, Y: 0}},
 		}}
 }
 
@@ -131,7 +132,7 @@ func TestWorldImport(t *testing.T) {
 		"image is a script": zipOf(t, map[string][]byte{"world.json": valid, "west.png": []byte("<svg onload=alert(1)>"), "east.png": picture()}),
 		"unknown field":     zipOf(t, map[string][]byte{"world.json": []byte(`{"format":1,"evil":1}`)}),
 		"huge description":  zipOf(t, map[string][]byte{"world.json": bytes.Repeat([]byte(" "), 5<<20)}),
-		"format":            raw(func(w *worlds.World) { w.Format = 2 }),
+		"format":            raw(func(w *worlds.World) { w.Format = 3 }),
 		"no name":           raw(func(w *worlds.World) { w.Name = "" }),
 		"unknown cargo":     raw(func(w *worlds.World) { w.Sites[0].Accepts = []string{"Gold"} }),
 		"unknown site":      raw(func(w *worlds.World) { w.Sites[1].Feeds = []string{"nowhere"} }),
@@ -139,6 +140,7 @@ func TestWorldImport(t *testing.T) {
 		"empty recipe":      raw(func(w *worlds.World) { w.Sites[0].Recipes = []worlds.Recipe{{}} }),
 		"nothing of it":     raw(func(w *worlds.World) { w.Sites[0].Recipes[0].Out[0].N = 0 }),
 		"mirrored image":    raw(func(w *worlds.World) { w.Images[0].MaxX = -500 }),
+		"strange place":     raw(func(w *worlds.World) { w.Places[0].Kind = "<b>" }),
 		"far away":          raw(func(w *worlds.World) { w.Stops[0].X = 1e9 }),
 	} {
 		if r := e.Call("POST", path, owner.Token, file); r.Status != 400 || r.JSON["code"] != "invalid_request" {
@@ -158,7 +160,11 @@ func TestMapsOfTheApp(t *testing.T) {
 	company, other := e.Company(owner, "Org", false), e.Company(stranger, "Other", false)
 	mine, foreign := e.Pair(company, owner), e.Pair(other, stranger)
 	e.Must(201, "POST", api+"/worlds/import?company="+company, owner.Token, worldFile(t, smallWorld("Island")))
-	list := e.Must(200, "GET", api+"/agents/maps", mine.Token, nil).JSON["maps"].([]any)
+	answer := e.Must(200, "GET", api+"/agents/maps", mine.Token, nil).JSON
+	if places := answer["places"].([]any); len(places) != 2 || places[0].(map[string]any)["note"] != "Diesel" {
+		t.Fatalf("%v", places)
+	}
+	list := answer["maps"].([]any)
 	if len(list) != 2 || list[0].(map[string]any)["transform"].(map[string]any)["a"] != 10.0 {
 		t.Fatalf("%v", list)
 	}

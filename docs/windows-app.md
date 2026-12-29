@@ -34,6 +34,16 @@ If you keep **Also send my earlier trips** selected, drives of the last 30 days 
 server, the app keeps recording and catches up later. The map of the organization is copied to your PC. **Disconnect** returns to recording on
 this PC only and removes that copy.
 
+## Warnings, jobs and large gauges
+
+The app warns about hot coolant (from 100 °C, before the game reports overheating), worn tyres, engine damage and fuel that does not last to your
+destination. It plays a tone, so you notice it in the game; turn it off under **Connection → Play a tone for warnings**. The game sends the coolant
+temperature, but not its level.
+
+**Jobs** lists the transports of your organization. Take one and drive: it completes itself when your cargo was loaded near the start and unloaded near the
+destination, and you drive away. This needs your shared position. **Driving → Large gauges** fills a second monitor; on a phone or tablet, open
+**Driving → Second screen** on the website.
+
 ## Updates
 
 The app keeps itself up to date. New versions come from the server you are connected to, otherwise from the project's page on GitHub. Only versions

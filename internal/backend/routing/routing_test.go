@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"testing"
+	"time"
 
 	"github.com/oldbear24/motortown-control/data/demo"
 )
@@ -118,7 +119,7 @@ func TestParseGraphRejects(t *testing.T) {
 
 func TestStraightLineIsNeverARoad(t *testing.T) {
 	stops := []Stop{{X: 0, Y: 0}, {X: 3000, Y: 4000, DwellSeconds: 60}}
-	p := Build(stops, false, nil, false, 75, Assumptions{})
+	p := Build(stops, false, nil, false, 75, false, Assumptions{})
 	if p.RoadRoute || p.Legs[0].Method != MethodStraight || *p.LengthM != 5000 {
 		t.Fatalf("%+v", p)
 	}
@@ -129,11 +130,11 @@ func TestStraightLineIsNeverARoad(t *testing.T) {
 
 func TestDisconnectedAndDistantStops(t *testing.T) {
 	g := graph(t, square)
-	p := Build([]Stop{{X: 1, Y: 1}, {X: 900, Y: 900}}, false, g, false, 75, Assumptions{AverageSpeedKmh: f(50)})
+	p := Build([]Stop{{X: 1, Y: 1}, {X: 900, Y: 900}}, false, g, false, 75, false, Assumptions{AverageSpeedKmh: f(50)})
 	if p.RoadRoute || p.LengthM != nil || p.TravelS != nil || p.Legs[0].Problem != "no_road_connection" || p.Legs[0].Coordinates != nil {
 		t.Fatalf("%+v", p)
 	}
-	p = Build([]Stop{{X: 1, Y: 1}, {X: 400, Y: 400}}, false, g, false, 75, Assumptions{})
+	p = Build([]Stop{{X: 1, Y: 1}, {X: 400, Y: 400}}, false, g, false, 75, false, Assumptions{})
 	if p.Legs[0].Problem != "stop_too_far_from_road" || *p.Legs[0].SnapToM < 300 {
 		t.Fatalf("%+v", p.Legs[0])
 	}
@@ -142,7 +143,7 @@ func TestDisconnectedAndDistantStops(t *testing.T) {
 func TestLoopAndProfit(t *testing.T) {
 	g := graph(t, square)
 	stops := []Stop{{X: 0, Y: 0, DwellSeconds: 60}, {X: 100, Y: 100, DwellSeconds: 120}}
-	p := Build(stops, true, g, true, 75, Assumptions{LoadingMinutes: f(5), TurnaroundMinutes: f(1), RevenuePerCycle: f(1000), CostPerHour: f(500)})
+	p := Build(stops, true, g, true, 75, false, Assumptions{LoadingMinutes: f(5), TurnaroundMinutes: f(1), RevenuePerCycle: f(1000), CostPerHour: f(500)})
 	if len(p.Legs) != 2 || !p.RoadRoute || *p.LengthM != 400 {
 		t.Fatalf("%+v", p)
 	}
@@ -150,7 +151,7 @@ func TestLoopAndProfit(t *testing.T) {
 	if math.Abs(*p.CycleMinutes-cycle) > 1e-9 || math.Abs(*p.GrossPerHour-60000/cycle) > 1e-6 || math.Abs(*p.NetPerHour-(60000/cycle-500)) > 1e-6 {
 		t.Fatalf("cycle %v gross %v net %v", *p.CycleMinutes, *p.GrossPerHour, *p.NetPerHour)
 	}
-	p = Build(stops, true, g, true, 75, Assumptions{RevenuePerCycle: f(1000)})
+	p = Build(stops, true, g, true, 75, false, Assumptions{RevenuePerCycle: f(1000)})
 	if p.NetPerHour != nil {
 		t.Fatal("net earnings need a cost")
 	}
@@ -193,5 +194,83 @@ func TestCalibrate(t *testing.T) {
 		if _, _, s, err := Calibrate(pts); err == nil || s != CalibrationNone {
 			t.Errorf("%s: expected an error", name)
 		}
+	}
+}
+
+// Pieces as they are recorded: 8 m long, and none where the cell was driven before.
+func road(points ...[2]float64) (out [][4]float64) {
+	for i := 1; i < len(points); i++ {
+		a, b := points[i-1], points[i]
+		n := int(math.Ceil(math.Hypot(b[0]-a[0], b[1]-a[1]) / 8))
+		at := func(k int) (x, y float64) {
+			t := float64(k) / float64(n)
+			return a[0] + t*(b[0]-a[0]), a[1] + t*(b[1]-a[1])
+		}
+		for k := 1; k <= n; k++ {
+			x1, y1 := at(k - 1)
+			x2, y2 := at(k)
+			out = append(out, [4]float64{x1, y1, x2, y2})
+		}
+	}
+	return out
+}
+
+func TestNetworkOfDrivenRoads(t *testing.T) {
+	if Network(nil) != nil {
+		t.Fatal("no roads, no network")
+	}
+	lines := road([2]float64{0, 0}, [2]float64{1000, 0})
+	lines = append(lines, road([2]float64{1000, 4}, [2]float64{0, 4})...)       // the way back in the other lane
+	lines = append(lines, road([2]float64{500, 500}, [2]float64{500, 14})...)   // joins with a gap
+	lines = append(lines, road([2]float64{0, 3000}, [2]float64{1000, 3000})...) // an island
+	g := Network(lines)
+	way := func(x1, y1, x2, y2 float64) (float64, error) {
+		p, err := g.ShortestPath(g.Snap(x1, y1), g.Snap(x2, y2), false)
+		if err != nil {
+			return 0, err
+		}
+		return p.LengthM, nil
+	}
+	for name, c := range map[string]struct{ x1, y1, x2, y2, want float64 }{
+		"along the road":        {0, 0, 1000, 0, 1000},
+		"in the other lane":     {1000, 4, 0, 4, 1000},
+		"around the corner":     {0, 0, 500, 500, 1000},
+		"back around the bend":  {500, 500, 1000, 4, 1000},
+		"next to the road only": {100, 40, 300, -30, 200},
+	} {
+		if got, err := way(c.x1, c.y1, c.x2, c.y2); err != nil || math.Abs(got-c.want) > c.want*0.03 {
+			t.Errorf("%s: %.0f m, want %.0f (%v)", name, got, c.want, err)
+		}
+	}
+	if _, err := way(0, 0, 500, 3000); err == nil {
+		t.Error("two separate networks are connected")
+	}
+	stops := []Stop{{X: 0, Y: 0}, {X: 1000, Y: 0}, {X: 500, Y: 3000}}
+	p := Build(stops, false, g, false, 200, true, Assumptions{})
+	if p.RoadRoute || p.Legs[0].Method != MethodRoad || p.Legs[1].Method != MethodStraight || p.Legs[1].Problem != "not_driven_yet" || p.LengthM == nil {
+		t.Fatalf("%+v", p)
+	}
+	if p := Build(stops, false, g, false, 200, false, Assumptions{}); p.LengthM != nil {
+		t.Fatal("without fallback, a missing road must stay visible")
+	}
+}
+
+func TestLargeNetworkIsFast(t *testing.T) {
+	var lines [][4]float64
+	for i := range 25 { // a grid of 20 km by 20 km: more than all roads of the game
+		at := float64(i) * 800
+		lines = append(append(lines, road([2]float64{at, 0}, [2]float64{at, 19200})...), road([2]float64{0, at}, [2]float64{19200, at})...)
+	}
+	start := time.Now()
+	g := Network(lines)
+	built := time.Since(start)
+	start = time.Now()
+	p, err := g.ShortestPath(g.Snap(10, 10), g.Snap(19190, 19190), false)
+	if err != nil || math.Abs(p.LengthM-38400) > 800 {
+		t.Fatalf("%+v %v", p, err)
+	}
+	t.Logf("%d pieces: built in %s, way found in %s", len(lines), built, time.Since(start))
+	if built > 5*time.Second || time.Since(start) > 3*time.Second {
+		t.Fatal("too slow")
 	}
 }

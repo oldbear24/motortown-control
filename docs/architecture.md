@@ -24,7 +24,8 @@ collections and realtime; Go code adds what needs a transaction or a calculation
 | `trips` | Trip calculation, track, history, analytics, CSV |
 | `routing` | Routes, road graphs, estimates, map calibration |
 | `fleet` | Hooks that keep every relation inside one company |
-| `jobs`, `integrations` | Trips every 15 s, alerts, retention; Discord |
+| `jobs`, `integrations` | Trips every 15 s, warnings, weekly summary, retention; Discord |
+| `orders`, `worlds` | Jobs for members, matched with loading and unloading; imported worlds |
 
 ### Ingest
 

@@ -81,13 +81,13 @@ test("several map images are calibrated and shown together", async ({ page }) =>
   await page.goto("/map");
   const images = page.locator("img.world-image");
   await expect(images).toHaveCount(2);
-  const [west, east] = [await images.nth(0).boundingBox(), await images.nth(1).boundingBox()];
-  if (!west || !east) throw new Error("the images are not visible");
-  const [left, right] = west.x < east.x ? [west, east] : [east, west];
-  expect(Math.abs(left.x + left.width - right.x)).toBeLessThan(2); // they join without a gap
-  expect(Math.abs(left.y - right.y)).toBeLessThan(2);
-  const frame = await page.getByRole("application").boundingBox();
-  if (!frame) throw new Error("no map");
-  expect(left.x).toBeGreaterThanOrEqual(frame.x); // both are inside the first view
-  expect(right.x + right.width).toBeLessThanOrEqual(frame.x + frame.width);
+  const layout = async () => {
+    const [west, east, frame] = [await images.nth(0).boundingBox(), await images.nth(1).boundingBox(), await page.getByRole("application").boundingBox()];
+    if (!west || !east || !frame) return "not visible";
+    const [left, right] = west.x < east.x ? [west, east] : [east, west];
+    if (Math.abs(left.x + left.width - right.x) >= 2 || Math.abs(left.y - right.y) >= 2) return "they do not join";
+    // Both have to be inside the first view, which is chosen when everything is loaded.
+    return left.x >= frame.x && right.x + right.width <= frame.x + frame.width ? "both visible and joined" : "outside the first view";
+  };
+  await expect.poll(layout).toBe("both visible and joined");
 });

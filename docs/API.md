@@ -30,13 +30,18 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 | GET `/capabilities?company=` | Member | Available data, thresholds, retention, server time |
 | GET `/live/history?agent=&minutes=` | Member | Detailed samples of up to 60 minutes |
 | POST `/sessions/{id}/vehicle` | Driver, dispatcher and above | Link a drive to a fleet vehicle. `remember` also applies it to earlier and later drives |
+| POST `/orders`, DELETE `/orders/{id}` | Dispatcher and above | Create jobs (up to 50); delete one |
+| POST `/orders/{id}/take`, `/release`, `/done`, `/reopen` | Member; afterwards its driver or a dispatcher | Take, give back, finish or repeat a job |
+| GET `/agents/orders`, POST `/agents/orders/{id}/{action}` | Agent | Open jobs and the own ones; the same actions |
+| POST `/routes/distances` | Member | Up to 100 distances by known roads, otherwise straight |
+| GET `/ranking?company=&from=&to=` | Member | Totals and averages of every driver |
 | POST `/worlds/import?company=` | Owner, administrator | Import a [world file](map-import.md#world-file) as the request body, up to 64 MB |
 | GET `/trips/{id}/track` | Member | Up to 2,000 track points with all values; `via` is the way from the previous point, `break` marks gaps |
 | PATCH `/trips/{id}` | Driver, dispatcher and above | `earnings`, `costs`, `notes`; `null` means unknown |
 | GET `/trips/export?company=&from=&to=` | Member | CSV |
 | GET `/analytics/summary?company=&from=&to=` | Member | Totals with the number of trips that have a value |
 | POST `/routes/save` | Dispatcher and above | Save a route with all stops; `updated` detects conflicts |
-| POST `/routes/preview` | Member | Legs, distance and estimates |
+| POST `/routes/preview` | Member | Legs, distance and estimates; `graph: "driven"` uses the roads that members have driven |
 | POST `/route-graphs`, GET `/route-graphs/{id}/geometry` | Administrator; member | Import roads; lines for drawing |
 | GET, POST `/integrations/discord` | Owner, administrator | State; configuration. The URL is never returned |
 | POST `/notifications/read` | Member | Mark own notifications as read |

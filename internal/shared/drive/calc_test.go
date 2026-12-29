@@ -313,3 +313,100 @@ func TestBufferLoadsOnlyNewPoints(t *testing.T) {
 		t.Fatalf("%d points after dropping", len(pts))
 	}
 }
+
+// profile builds one point per second from speeds in km/h.
+func profile(change func(i int, p *Point), kmh ...float64) []Point {
+	pts := make([]Point, len(kmh))
+	x := 0.0
+	for i, v := range kmh {
+		if i > 0 {
+			x += (kmh[i-1] + v) / 2 / 3.6
+		}
+		pts[i] = Point{Seq: int64(i + 1), At: t0.Add(time.Duration(i) * time.Second), SpeedKmh: protocol.Ptr(v), Pos: &protocol.Position{X: x}, Ignition: true}
+		if change != nil {
+			change(i, &pts[i])
+		}
+	}
+	return pts
+}
+
+func TestDrivingStyle(t *testing.T) {
+	limit := func(kmh float64) func(int, *Point) {
+		return func(_ int, p *Point) { p.LimitKmh = &kmh }
+	}
+	s := StatsOf(profile(limit(50), 60, 60, 60, 44, 28, 28, 28, 28, 28, 28, 12, 0, 0, 0))
+	if s.HardBrakes != 2 || s.SpeedingS != 2 || s.LimitS != 13 || s.IdleS != 2 || s.SharpTurns != nil || s.TonneKm != nil {
+		t.Fatalf("%+v", s)
+	}
+	s = StatsOf(profile(func(i int, p *Point) {
+		side := 0.0
+		if i == 3 || i == 4 || i == 12 {
+			side = -5
+		}
+		p.LateralMs2, p.CargoKg = &side, protocol.Ptr(10_000.0)
+	}, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72))
+	if *s.SharpTurns != 2 || math.Abs(*s.TonneKm-2.8) > 0.01 || s.StyleM != 280 {
+		t.Fatalf("%+v %v", s, *s.TonneKm)
+	}
+	s = StatsOf(profile(func(_ int, p *Point) { p.AI, p.LimitKmh = true, protocol.Ptr(30.0) }, 90, 60, 30, 0))
+	if s.HardBrakes != 0 || s.SpeedingS != 0 || s.StyleM != 0 || s.AutopilotS != 3 {
+		t.Fatalf("the autopilot counts as the driver's style: %+v", s)
+	}
+}
+
+func TestPerformance(t *testing.T) {
+	s := StatsOf(profile(nil, 0, 0, 25, 50, 75, 95, 105, 110, 80, 50, 20, 0, 0))
+	if s.ZeroTo100S == nil || *s.ZeroTo100S != 4.5 || s.Brake100M == nil || *s.Brake100M < 40 || *s.Brake100M > 65 {
+		t.Fatalf("%+v %v %v", s, deref(s.ZeroTo100S), deref(s.Brake100M))
+	}
+	// Rolling out is not a braking distance, and neither is braking that was interrupted.
+	for _, kmh := range [][]float64{{105, 95, 90, 85, 80, 75, 70, 65, 60, 55, 50, 45, 40, 35, 30, 25, 20, 15, 10, 5, 0}, {105, 80, 50, 60, 30, 0}} {
+		if s := StatsOf(profile(nil, kmh...)); s.Brake100M != nil || s.ZeroTo100S != nil {
+			t.Fatalf("%v", *s.Brake100M)
+		}
+	}
+}
+
+func TestLoadingAndUnloading(t *testing.T) {
+	weights := func(trailers map[int]int, kg ...float64) func(int, *Point) {
+		return func(i int, p *Point) {
+			p.CargoKg = protocol.Ptr(kg[min(i, len(kg)-1)])
+			p.Trailers = trailers[i]
+		}
+	}
+	drive := []float64{0, 0, 0, 0, 30, 60, 60, 60, 30, 0, 0, 0, 0, 0, 40, 60}
+	got := Handlings(profile(weights(nil, 0, 1000, 2500, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 2000, 0, 0, 0, 0, 0), drive...), true)
+	if len(got) != 2 || got[0].Kg != 5000 || got[0].Seq != 2 || got[0].Open || got[1].Kg != -5000 || got[1].Seq != 11 || got[1].Open {
+		t.Fatalf("%+v", got)
+	}
+	for name, c := range map[string]struct {
+		change func(int, *Point)
+		kmh    []float64
+	}{
+		"nothing changes":      {weights(nil, 5000), drive},
+		"coupling a trailer":   {weights(map[int]int{2: 1, 3: 1}, 0, 0, 9000, 9000, 9000), []float64{0, 0, 0, 0}},
+		"cargo that falls off": {weights(nil, 5000, 5000, 3000), []float64{60, 60, 60, 60}},
+		"noise":                {weights(nil, 5000, 5000.3, 5000, 5002, 5000), []float64{0, 0, 0, 0, 0}},
+		"weight is not known":  {nil, drive},
+	} {
+		if got := Handlings(profile(c.change, c.kmh...), true); len(got) != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	// Still at the ramp.
+	if got := Handlings(profile(weights(nil, 0, 100, 200), 0, 0, 0), true); len(got) != 1 || !got[0].Open || got[0].Kg != 200 {
+		t.Fatalf("%+v", got)
+	}
+	// The driver left the vehicle and loaded by hand.
+	pts := profile(weights(nil, 0, 0, 60, 60), 0, 0, 0, 30)
+	for i := 2; i < len(pts); i++ {
+		pts[i].At = pts[i].At.Add(90 * time.Second)
+	}
+	if got := Handlings(pts, true); len(got) != 1 || got[0].Kg != 60 {
+		t.Fatalf("%+v", got)
+	}
+	pts[2].Pos = &protocol.Position{X: 500} // somewhere else: another load, maybe another vehicle
+	if got := Handlings(pts, true); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}

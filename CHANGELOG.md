@@ -8,6 +8,17 @@ The application uses semantic versioning. The upload schema has its own version 
   only while you are not driving and the window is closed; with an open window it shows a button. Updates need the project's signature. You can turn
   this off under **Connection**.
 
+- **Jobs:** a production chain becomes jobs that members take, on the website or in the app. A job completes itself when cargo was loaded at the start and
+  unloaded at the destination, recognized by position and weight.
+- **Warnings** for hot coolant, overheating, worn tyres, engine damage, and fuel that does not last to the destination: in the app with a tone, on the
+  website, and on Discord.
+- **Points of interest** on the map: towns, fuel, chargers, car washes, weigh stations, dealers, parking, houses, race tracks. They need a world file of
+  format 2.
+- **Real distances** from the roads that members have driven, for routes, production chains and jobs.
+- **Second screen** with large gauges for a phone or tablet, and in the app.
+- **Ranking** by distance, deliveries, calm driving, fuel and speed limits, and a weekly summary on Discord.
+- More from the telemetry: driving style, consumption for 100 km and for the cargo, 0 to 100 km/h, braking distance, how long tyres last.
+
 This version has to be downloaded by hand once more. Later ones arrive by themselves after the server has been updated.
 
 ## 0.3.0 – 2026-12-29

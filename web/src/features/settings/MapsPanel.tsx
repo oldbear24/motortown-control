@@ -61,7 +61,7 @@ export function MapsPanel() {
   return (
     <div id="maps">
       <Panel title="Maps and roads" actions={can.manage && <div className="flex flex-wrap gap-2"><input ref={worldFile} type="file" accept=".zip,application/zip" aria-label="World file" className="sr-only" tabIndex={-1} onChange={(e) => void importWorld(e.target.files?.[0])} /><Button tone="primary" busy={importing} onClick={() => worldFile.current?.click()}>Import world file</Button><Button onClick={() => setAdding("map")}>Add map image</Button><Button onClick={() => setAdding("roads")}>Add roads</Button></div>}>
-        <p className="text-soft">Roads appear on the map by themselves as your members drive them. A world file adds the map, all production sites and bus stops in one step. You can add single map images as well: calibrated images are shown together. Use only images and road data that you made or are allowed to use.</p>
+        <p className="text-soft">Roads appear on the map by themselves as your members drive them. A world file adds the map, points of interest, all production sites and bus stops in one step. You can add single map images as well: calibrated images are shown together. Use only images and road data that you made or are allowed to use.</p>
         {can.manage && (
           <Button tone="remove" className="mt-1 px-0" onClick={() => void clearDriven()}>
             Clear the driven roads

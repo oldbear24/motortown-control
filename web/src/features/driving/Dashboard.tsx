@@ -7,7 +7,7 @@ import { CoolantMeter, LimitSign, Meter } from "./gauges";
 import { type Values, axles } from "./values";
 
 /** The current values of one vehicle. Used by the website and by the Windows app. */
-export function Dashboard({ title, subtitle, status, m, vehicle, position }: { title: ReactNode; subtitle: ReactNode; status: ReactNode; m: Values; vehicle?: VehicleRef | null; position?: Position | null }) {
+export function Dashboard({ title, subtitle, status, m, vehicle, position, rangeM }: { title: ReactNode; subtitle: ReactNode; status: ReactNode; m: Values; vehicle?: VehicleRef | null; position?: Position | null; rangeM?: number | null }) {
   const electric = m.energyKwh != null;
   return (
     <>
@@ -30,7 +30,7 @@ export function Dashboard({ title, subtitle, status, m, vehicle, position }: { t
           <div className="grid flex-1 grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3 lg:min-w-[34rem]">
             <Meter label="Engine speed" value={m.rpm ?? null} unit="rpm" share={m.rpm && m.maxRpm ? m.rpm / m.maxRpm : null} />
             <CoolantMeter celsius={m.coolantTempC ?? null} overheated={m.engineOverheated ?? null} />
-            <Meter label={electric ? "Battery" : "Fuel"} value={m.energyKwh ?? m.fuelL ?? m.fuelPercent ?? null} unit={electric ? "kWh" : m.fuelL != null ? "L" : "%"} share={m.fuelPercent == null ? null : m.fuelPercent / 100} alert={m.fuelPercent != null && m.fuelPercent < 15} note={m.fuelPercent == null ? undefined : `${num(m.fuelPercent)} %`} />
+            <Meter label={electric ? "Battery" : "Fuel"} value={m.energyKwh ?? m.fuelL ?? m.fuelPercent ?? null} unit={electric ? "kWh" : m.fuelL != null ? "L" : "%"} share={m.fuelPercent == null ? null : m.fuelPercent / 100} alert={m.fuelPercent != null && m.fuelPercent < 15} note={m.fuelPercent == null ? undefined : `${num(m.fuelPercent)} %${rangeM == null ? "" : `, lasts about ${distance(rangeM)}`}`} />
           </div>
         </div>
         <Facts

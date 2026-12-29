@@ -12,7 +12,7 @@ import { roleHelp, roleNames } from "./roles";
 const auditText: Record<string, string> = {
   "company.create": "created the organization", "company.export": "exported the data", "invitation.create": "created an invitation", "invitation.revoke": "withdrew an invitation", "member.join": "joined",
   "member.role": "changed a role", "member.remove": "removed a member", "member.share_location": "changed location sharing", "pairing.code": "created a pairing code", "agent.pair": "connected a PC", "agent.unpair": "disconnected a PC",
-  "agent.revoke": "revoked a PC", "agent.rotate": "renewed an agent credential", "integration.discord": "changed Discord alerts", "route_graph.upload": "added roads", "map.clear_driven": "cleared the driven roads",
+  "agent.revoke": "revoked a PC", "agent.rotate": "renewed an agent credential", "integration.discord": "changed the Discord messages", "route_graph.upload": "added roads", "map.clear_driven": "cleared the driven roads",
 };
 
 export default function CompanyPage() {

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "../../app/context";
 import { Button, Check, Copy, Input, Loaded, Notice, Select, TextArea, cx, useFeedback } from "../../components/ui";
-import { call, errorText, pb } from "../../lib/api";
+import { call, errorText, pb, query } from "../../lib/api";
 import { UNAVAILABLE, distance, duration, num } from "../../lib/format";
 import type { Assumptions, MapPoint, Preview, Route, RouteStop, Stop } from "../../types";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
@@ -53,6 +53,9 @@ export default function RouteEditorPage() {
 }
 
 const none: Stop[] = [];
+/** The roads that members have driven, instead of an imported network. */
+const DRIVEN = "driven";
+const NONE = "none";
 
 function Editor({ route, initial = none, prepared }: { route?: Route; initial?: Stop[]; prepared?: RouteDraft }) {
   const { company, can } = useApp();
@@ -66,7 +69,7 @@ function Editor({ route, initial = none, prepared }: { route?: Route; initial?: 
   const [dirty, setDirty] = useState(!!prepared);
   const { economy } = useEconomy(company.id);
   const [draft, setDraft] = useState<Draft>(() => ({
-    name: route?.name ?? prepared?.name ?? "", type: route?.type ?? prepared?.type ?? "bus", status: route?.status ?? "draft", loop: route?.loop ?? prepared?.loop ?? true, notes: route?.notes ?? "", graph: route?.graph ?? "",
+    name: route?.name ?? prepared?.name ?? "", type: route?.type ?? prepared?.type ?? "bus", status: route?.status ?? "draft", loop: route?.loop ?? prepared?.loop ?? true, notes: route?.notes ?? "", graph: route?.driven ? DRIVEN : (route?.graph ?? ""),
     assumptions: Object.fromEntries(assumptionFields.map(([k]) => [k, route?.assumptions?.[k] == null ? "" : String(route.assumptions[k])])),
     stops: initial,
   }));
@@ -78,8 +81,9 @@ function Editor({ route, initial = none, prepared }: { route?: Route; initial?: 
     setDraft((d) => ({ ...d, stops: d.stops.map((s, n) => (n === i ? { ...s, ...change } : s)) }));
     setDirty(true);
   };
-  const defaultGraph = layers.graphs.at(-1)?.id ?? "";
-  const graph = draft.graph || (route ? "" : defaultGraph);
+  // Imported roads are better than driven ones, because they are complete.
+  const defaultGraph = layers.graphs.at(-1)?.id ?? (layers.hasRoads ? DRIVEN : "");
+  const graph = draft.graph === NONE ? "" : draft.graph || (route ? "" : defaultGraph);
   const assumptions = useMemo(() => Object.fromEntries(Object.entries(draft.assumptions).map(([k, v]) => [k, parseOptional(v)])), [draft.assumptions]);
   const { stops, loop } = draft;
   const preview = useQuery({
@@ -90,6 +94,12 @@ function Editor({ route, initial = none, prepared }: { route?: Route; initial?: 
     queryFn: () => call<Preview>("POST", "/routes/preview", { company: company.id, stops, loop, graph, assumptions }),
   });
   const legs = stops.length > 1 ? preview.data?.legs : undefined;
+  const average = useQuery({
+    queryKey: ["average-speed", company.id],
+    staleTime: 600_000,
+    queryFn: async () => (await call<{ total: { distanceM: { total: number | null }; movingS: number } }>("GET", `/analytics/summary${query({ company: company.id, from: new Date(Date.now() - 30 * 86_400_000).toISOString(), to: new Date().toISOString() })}`)).total,
+  });
+  const speed = average.data?.distanceM.total && average.data.movingS > 600 ? (average.data.distanceM.total / average.data.movingS) * 3.6 : null;
 
   // The imported places that fit to the kind of route.
   const places = useMemo(() => {
@@ -178,7 +188,7 @@ function Editor({ route, initial = none, prepared }: { route?: Route; initial?: 
             ) : (
               p && (
                 <dl className="grid grid-cols-2 gap-3 [&_dd]:text-lg [&_dd]:font-bold [&_dt]:text-sm [&_dt]:text-soft">
-                  <div><dt>{graph ? "Distance by road" : "Straight-line distance"}</dt><dd>{distance(p.lengthM)}</dd></div>
+                  <div><dt>{!graph ? "Straight-line distance" : p.roadRoute ? "Distance by road" : "Distance, partly straight"}</dt><dd>{distance(p.lengthM)}</dd></div>
                   <div><dt>Time per round, estimated</dt><dd>{p.cycleMinutes == null ? UNAVAILABLE : duration(p.cycleMinutes * 60)}</dd></div>
                   <div><dt>Income per hour, estimated</dt><dd>{money(p.grossPerHour)}</dd></div>
                   <div><dt>After costs, estimated</dt><dd>{money(p.netPerHour)}</dd></div>
@@ -245,8 +255,8 @@ function Editor({ route, initial = none, prepared }: { route?: Route; initial?: 
                         </fieldset>
                       )}
                       {leg && (
-                        <p className={cx("px-1.5 text-sm", leg.problem ? "font-semibold text-bad" : "text-soft")}>
-                          {leg.problem === "no_road_connection" ? "No road connection to the next stop" : leg.problem === "stop_too_far_from_road" ? `Too far from a known road (${distance(Math.max(leg.snapFromM ?? 0, leg.snapToM ?? 0))})` : `${distance(leg.lengthM)}${last ? " back to stop 1" : ""}${leg.method === "road_graph" ? "" : " straight"}`}
+                        <p className={cx("px-1.5 text-sm", leg.problem && leg.problem !== "not_driven_yet" ? "font-semibold text-bad" : "text-soft")}>
+                          {leg.problem === "not_driven_yet" ? `${distance(leg.lengthM)} straight, nobody has driven this way yet` : leg.problem === "no_road_connection" ? "No road connection to the next stop" : leg.problem === "stop_too_far_from_road" ? `Too far from a known road (${distance(Math.max(leg.snapFromM ?? 0, leg.snapToM ?? 0))})` : `${distance(leg.lengthM)}${last ? " back to stop 1" : ""}${leg.method === "road_graph" ? "" : " straight"}`}
                         </p>
                       )}
                     </div>
@@ -258,16 +268,21 @@ function Editor({ route, initial = none, prepared }: { route?: Route; initial?: 
 
           <fieldset disabled={!can.plan} className="grid gap-4">
             <h2>Assumptions</h2>
-            {layers.graphs.length > 0 && <Select label="Roads" value={graph} onChange={(e) => update({ graph: e.target.value })} options={[["", "None, straight lines"], ...layers.graphs.map((g): [string, string] => [g.id, g.name])]} />}
+            {(layers.graphs.length > 0 || layers.hasRoads) && <Select label="Roads" value={graph || NONE} onChange={(e) => update({ graph: e.target.value })} options={[[NONE, "None, straight lines"], ...(layers.hasRoads ? [[DRIVEN, "Roads that members have driven"] as [string, string]] : []), ...layers.graphs.map((g): [string, string] => [g.id, g.name])]} />}
             <div className="grid grid-cols-2 gap-3">
               {assumptionFields.map(([k, label, hint]) => (
                 <Input key={k} label={label} hint={hint} inputMode="decimal" value={draft.assumptions[k] ?? ""} onChange={(e) => update({ assumptions: { ...draft.assumptions, [k]: e.target.value } })} />
               ))}
             </div>
+            {speed !== null && draft.assumptions.averageSpeedKmh === "" && (
+              <p className="text-sm text-soft">
+                Your trips of the last 30 days average {num(speed)} km/h. <Button tone="quiet" className="min-h-0 px-0" onClick={() => update({ assumptions: { ...draft.assumptions, averageSpeedKmh: String(Math.round(speed)) } })}>Use this speed</Button>
+              </p>
+            )}
             <TextArea label="Notes" maxLength={2000} value={draft.notes} onChange={(e) => update({ notes: e.target.value })} />
           </fieldset>
           {stops.length > 0 && <Copy text={stopList(draft.name, stops, loop, (c) => cargoName(economy, c))} label="Copy stop list for the game" />}
-          {!layers.graphs.length && <Notice tone="info">Without road data, only straight lines are possible. An administrator can add roads under App.</Notice>}
+          {!layers.graphs.length && !layers.hasRoads && <Notice tone="info">Only straight lines are possible so far. Real distances appear for roads that your members have driven.</Notice>}
         </div>
       </form>
     </div>

@@ -29,7 +29,7 @@ import (
 const (
 	keepSamples = 30 * 24 * time.Hour // servers do not accept older drives by default
 	batchSize   = 150
-	tripVersion = 1 // increase it when trips keep more than before
+	tripVersion = 2 // increase it when trips keep more than before
 	schema      = `
 CREATE TABLE IF NOT EXISTS sessions (
 	id TEXT PRIMARY KEY, ordinal INTEGER NOT NULL, source TEXT NOT NULL, vehicle TEXT NOT NULL DEFAULT 'null',
@@ -268,6 +268,7 @@ type Trip struct {
 	EnergyUsedKwh     *float64         `json:"energyUsedKwh"`
 	Quality           drive.Quality    `json:"quality"`
 	Condition         *drive.Condition `json:"condition"`
+	Stats             *drive.Stats     `json:"stats"`
 }
 
 // Process calculates trips and roads from new samples and applies the limits.
@@ -426,7 +427,7 @@ func unpack(raw []byte) (track []drive.TrackPoint, err error) {
 func summary(t *drive.Trip, path []drive.Point) (string, error) {
 	data, err := json.Marshal(Trip{StartedAt: path[0].At, EndedAt: path[len(path)-1].At, DurationS: t.DurationS, MovingS: t.MovingS, DistanceM: t.DistanceM,
 		DistanceMethod: t.DistanceMethod, MaxSpeedKmh: t.MaxSpeedKmh, AvgMovingSpeedKmh: t.AvgMovingKmh, FuelUsedL: t.FuelUsedL, EnergyUsedKwh: t.EnergyUsedKwh,
-		Quality: t.Quality, Condition: t.Condition})
+		Quality: t.Quality, Condition: t.Condition, Stats: t.Stats})
 	return string(data), err
 }
 
@@ -510,6 +511,21 @@ func (s *Store) Trips(limit int) ([]Trip, error) {
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+// Current returns the trip that is being driven, or nil.
+func (s *Store) Current() *Trip {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var data string
+	if err := s.db.QueryRow(`SELECT t.data FROM trips t JOIN sessions s ON s.id = t.session WHERE t.active = 1 AND s.ended = 0 ORDER BY t.started DESC LIMIT 1`).Scan(&data); err != nil {
+		return nil
+	}
+	var t Trip
+	if json.Unmarshal([]byte(data), &t) != nil {
+		return nil
+	}
+	return &t
 }
 
 // ErrNotFound means that a trip does not exist.

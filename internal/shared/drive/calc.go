@@ -24,7 +24,13 @@ type Point struct {
 	CoolantC   *float64
 	PowerKw    *float64
 	Damage     *float64 // of the engine
+	LimitKmh   *float64
+	LateralMs2 *float64 // to the right
+	CargoKg    *float64 // of the vehicle and its trailers
+	Trailers   int
 	Overheated bool
+	Ignition   bool
+	AI         bool // the autopilot drives
 	Paused     bool
 	Wheels     []Wheel
 
@@ -48,25 +54,45 @@ type Wheel struct {
 // long drives cheap, because an open trip is calculated again and again.
 func Decode(seq int64, at time.Time, data []byte) (Point, error) {
 	var s struct {
-		Position         *protocol.Position `json:"position"`
-		SpeedKmh         *float64           `json:"speedKmh"`
-		FuelL            *float64           `json:"fuelL"`
-		EnergyKwh        *float64           `json:"energyKwh"`
-		OdometerKm       *float64           `json:"odometerKm"`
-		MoneyBalance     *int64             `json:"moneyBalance"`
-		CoolantTempC     *float64           `json:"coolantTempC"`
-		PowerKw          *float64           `json:"powerKw"`
-		EngineDamage     *float64           `json:"engineDamage"`
-		EngineOverheated bool               `json:"engineOverheated"`
-		Paused           bool               `json:"paused"`
-		Wheels           []Wheel            `json:"wheels"`
+		Position       *protocol.Position `json:"position"`
+		SpeedKmh       *float64           `json:"speedKmh"`
+		FuelL          *float64           `json:"fuelL"`
+		EnergyKwh      *float64           `json:"energyKwh"`
+		OdometerKm     *float64           `json:"odometerKm"`
+		MoneyBalance   *int64             `json:"moneyBalance"`
+		CoolantTempC   *float64           `json:"coolantTempC"`
+		PowerKw        *float64           `json:"powerKw"`
+		EngineDamage   *float64           `json:"engineDamage"`
+		SpeedLimitKmh  *float64           `json:"speedLimitKmh"`
+		CargoWeightKg  *float64           `json:"cargoWeightKg"`
+		TrailerCargoKg *float64           `json:"trailerCargoWeightKg"`
+		TrailerCount   int                `json:"trailerCount"`
+		Motion         *struct {
+			AccelRight float64 `json:"accelRight"`
+		} `json:"motion"`
+		Ignition         bool    `json:"ignition"`
+		AIDriving        bool    `json:"aiDriving"`
+		EngineOverheated bool    `json:"engineOverheated"`
+		Paused           bool    `json:"paused"`
+		Wheels           []Wheel `json:"wheels"`
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
 		return Point{}, err
 	}
-	return Point{Seq: seq, At: at, Pos: s.Position, SpeedKmh: s.SpeedKmh, FuelL: s.FuelL, EnergyKwh: s.EnergyKwh, OdometerKm: s.OdometerKm,
+	p := Point{Seq: seq, At: at, Pos: s.Position, SpeedKmh: s.SpeedKmh, FuelL: s.FuelL, EnergyKwh: s.EnergyKwh, OdometerKm: s.OdometerKm,
 		Money: s.MoneyBalance, CoolantC: s.CoolantTempC, PowerKw: s.PowerKw, Damage: s.EngineDamage, Overheated: s.EngineOverheated,
-		Paused: s.Paused, Wheels: s.Wheels, Data: data}, nil
+		Paused: s.Paused, Wheels: s.Wheels, Data: data, LimitKmh: s.SpeedLimitKmh, Trailers: s.TrailerCount, Ignition: s.Ignition, AI: s.AIDriving}
+	if s.Motion != nil {
+		p.LateralMs2 = &s.Motion.AccelRight
+	}
+	if s.CargoWeightKg != nil {
+		total := *s.CargoWeightKg
+		if s.TrailerCargoKg != nil {
+			total += *s.TrailerCargoKg
+		}
+		p.CargoKg = &total
+	}
+	return p, nil
 }
 
 // Rules of the calculation. They are constants so that a trip can be reproduced.
@@ -108,6 +134,7 @@ type Trip struct {
 	BalanceChange  *int64
 	Quality        Quality
 	Condition      *Condition
+	Stats          *Stats
 }
 
 // Distance is the straight distance in metres.
@@ -272,7 +299,7 @@ func Measure(pts []Point) Trip {
 	if a, b := pts[0].Money, pts[len(pts)-1].Money; a != nil && b != nil {
 		t.BalanceChange = protocol.Ptr(*b - *a)
 	}
-	t.Condition = condition(pts)
+	t.Condition, t.Stats = condition(pts), StatsOf(pts)
 	return t
 }
 

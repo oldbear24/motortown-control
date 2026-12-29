@@ -3,6 +3,7 @@ package ingest
 
 import (
 	"cmp"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
+	"github.com/oldbear24/motortown-control/internal/shared/warn"
 )
 
 const (
@@ -289,6 +291,9 @@ func updateLive(tx core.App, a *pairing.Agent, session *core.Record, b *protocol
 			"positionWithheld": withhold, "status": liveStatus(&r.sample), "ordinal": b.SessionOrdinal,
 			"sequence": r.sample.Sequence, "observedAt": r.at, "receivedAt": now,
 		})
+		rangeM := fuelRange(tx, session.Id, &r.sample)
+		live.Set("rangeM", rangeM)
+		live.Set("warnings", warn.Check(&r.sample, rangeM))
 		changed = true
 	}
 	if b.SessionEnded && live.GetString("session") == session.Id && live.GetString("status") != "ended" {
@@ -299,6 +304,27 @@ func updateLive(tx core.App, a *pairing.Agent, session *core.Record, b *protocol
 		return nil
 	}
 	return tx.Save(live)
+}
+
+// fuelRange uses the consumption of the current trip, which is calculated every few seconds.
+func fuelRange(tx core.App, session string, s *protocol.Sample) *float64 {
+	if s.FuelL == nil && s.EnergyKwh == nil {
+		return nil
+	}
+	var t struct {
+		Distance sql.NullString `db:"distanceM"`
+		Fuel     sql.NullString `db:"fuelUsedL"`
+		Energy   sql.NullString `db:"energyUsedKwh"`
+	}
+	if err := tx.DB().Select("distanceM", "fuelUsedL", "energyUsedKwh").From("trips").Where(dbx.HashExp{"session": session, "state": "active"}).One(&t); err != nil {
+		return nil
+	}
+	number := func(v sql.NullString) *float64 {
+		var f *float64
+		_ = json.Unmarshal([]byte(v.String), &f)
+		return f
+	}
+	return warn.Range(s, number(t.Fuel), number(t.Energy), number(t.Distance))
 }
 
 func liveStatus(s *protocol.Sample) string {

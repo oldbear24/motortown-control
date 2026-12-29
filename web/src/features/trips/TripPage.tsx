@@ -4,11 +4,12 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "../../app/context";
 import { Button, Dialog, Input, Loaded, Notice, Page, Panel, TextArea, useFeedback } from "../../components/ui";
 import { call, pb } from "../../lib/api";
-import { UNAVAILABLE, dateTime, distance, duration, num, withUnit } from "../../lib/format";
+import { UNAVAILABLE, dateTime, distance, duration, num, parseTime, withUnit } from "../../lib/format";
 import { useCollection } from "../../lib/data";
-import type { Position, TrackPoint, Trip, Vehicle } from "../../types";
+import type { Handling, Position, TrackPoint, Trip, Vehicle } from "../../types";
 import { Change, worst } from "../condition/ConditionView";
 import { History } from "../driving/History";
+import { TripStatsPanel } from "../driving/TripStats";
 import { LinkForm } from "../fleet/LinkForm";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import { useMapLayers } from "../map/useMapLayers";
@@ -31,6 +32,16 @@ function Details({ trip }: { trip: Trip }) {
   const [map, setMap] = useWorldMap();
   useMapLayers(map, { places: true, roads: true }, false);
   const track = useQuery({ queryKey: ["track", trip.id, trip.updated], placeholderData: (old) => old, queryFn: () => call<{ points: TrackPoint[]; pointsExpired: boolean }>("GET", `/trips/${trip.id}/track`) });
+  // Loading takes place before the vehicle moves, so the time before the trip counts too.
+  const cargo = useQuery({
+    queryKey: ["handlings", trip.id, trip.updated],
+    placeholderData: (old) => old,
+    queryFn: () => {
+      const from = new Date(parseTime(trip.startedAt) - 1_800_000).toISOString().replace("T", " ");
+      const to = new Date(parseTime(trip.endedAt) + 600_000).toISOString().replace("T", " ");
+      return pb.collection("handlings").getFullList<Handling>({ filter: pb.filter("session = {:s} && at >= {:from} && at <= {:to}", { s: trip.session, from, to }), sort: "at" });
+    },
+  });
   const parts = useMemo(() => segments(track.data?.points ?? []), [track.data]);
   useEffect(() => {
     map?.setTrail(parts);
@@ -91,6 +102,14 @@ function Details({ trip }: { trip: Trip }) {
           <div><dt>Hottest brake</dt><dd>{withUnit(trip.condition?.maxBrakeC, "°C")}</dd><p className="text-sm text-soft">Hottest tyre {withUnit(trip.condition?.maxTireC, "°C")}</p></div>
         </dl>
         {remarks.length > 0 && <ul className="mt-4 grid gap-1 border-t border-line pt-3 text-sm text-soft">{remarks.map((r) => <li key={String(r)}>{r}</li>)}</ul>}
+      </Panel>
+      <Panel title="Consumption and driving style">
+        <TripStatsPanel trip={trip} currency={company.currencyLabel} />
+        {!!cargo.data?.length && (
+          <ul className="mt-4 grid gap-1 border-t border-line pt-3">
+            {cargo.data.map((h) => <li key={h.id}><strong>{h.kg > 0 ? "Loaded" : "Unloaded"} {num(Math.abs(h.kg) / 1000, 2)} t</strong>{h.siteName && ` at ${h.siteName}`} <span className="text-soft">{new Date(h.at.replace(" ", "T")).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span></li>)}
+          </ul>
+        )}
       </Panel>
       <History title="During the trip" points={track.data?.points ?? none} vehicle={trip.vehicleRef} onMoment={onMoment} />
       <Panel title="Income and notes">

@@ -4,7 +4,7 @@ import { Empty, Panel, Select, Table } from "../../components/ui";
 import { dateTime, distance, num, withUnit } from "../../lib/format";
 import type { Condition, VehicleRef } from "../../types";
 import { AxleCharts } from "../driving/History";
-import { axles } from "../driving/values";
+import { axleName, axles, sideNames } from "../driving/values";
 
 export interface ConditionTrip {
   id: string;
@@ -20,6 +20,25 @@ export interface ConditionTrip {
 
 export function worst(c: Condition | null | undefined, when: "start" | "end"): number | null {
   return c?.wheels?.length ? Math.max(...c.wheels.map((w) => w[when])) : null;
+}
+export interface WearRate {
+  now: number;
+  /** Share per metre, null when it cannot be said yet. */
+  perM: number | null;
+}
+/** Wear of every tyre and how fast it grows. Repairs between trips do not count. */
+export function wearRates(trips: ConditionTrip[]): WearRate[] {
+  const last = trips.findLast((t) => t.condition?.wheels?.length)?.condition?.wheels ?? [];
+  return last.map((w, i) => {
+    let [worn, driven] = [0, 0];
+    for (const t of trips) {
+      const x = t.condition?.wheels;
+      if (x?.length !== last.length || !t.distanceM) continue;
+      worn += Math.max(0, (x[i]?.end ?? 0) - (x[i]?.start ?? 0));
+      driven += t.distanceM;
+    }
+    return { now: w.end, perM: driven >= 10_000 && worn > 0 ? worn / driven : null };
+  });
 }
 const percent = (v: number | null | undefined, decimals = 1) => (v == null ? null : `${num(v * 100, decimals)} %`);
 
@@ -43,6 +62,7 @@ export function ConditionView({ trips, link }: { trips: ConditionTrip[]; link: (
   const once = (pick: (c: Condition) => number | null) => list.flatMap((t) => (t.condition ? [{ at: Date.parse(t.endedAt), value: pick(t.condition) }] : []));
   const wheels = list.findLast((t) => t.condition?.wheels?.length)?.condition?.wheels ?? [];
   const layout = axles(wheels.map((w, index) => ({ f: w.f, r: w.r, index })));
+  const rates = wearRates(list);
   const scaled = (v: number | null | undefined) => (v == null ? null : v * 100);
   return (
     <>
@@ -52,6 +72,22 @@ export function ConditionView({ trips, link }: { trips: ConditionTrip[]; link: (
       {layout.length > 0 && (
         <Panel title="Tyre wear">
           <AxleCharts label="Wear" unit="%" decimals={1} dots axles={layout.map((axle) => axle.map((w) => both((c, when) => (c.wheels?.length === wheels.length ? scaled(c.wheels[w.index]?.[when]) : null))))} />
+          <div className="mt-5">
+            <Table caption="How long the tyres last" head={["Tyre", "Wear now", "Wear per 100 km", "Lasts about"]}>
+              {layout.flatMap((axle, a) => axle.map((w, i) => {
+                const r = rates[w.index];
+                return (
+                  <tr key={w.index}>
+                    <td>{axleName(a, layout.length)}, {sideNames(axle.length)[i]?.toLowerCase()}</td>
+                    <td>{percent(r?.now)}</td>
+                    <td>{r?.perM ? percent(r.perM * 100_000, 2) : "Not known yet"}</td>
+                    <td>{r?.perM ? distance((1 - r.now) / r.perM) : "Not known yet"}</td>
+                  </tr>
+                );
+              }))}
+            </Table>
+            <p className="mt-2 text-sm text-soft">Until 100 % wear, if you drive like in the period shown. It takes 10 km to say something about it.</p>
+          </div>
         </Panel>
       )}
       <Panel title="Engine and temperatures">

@@ -165,6 +165,9 @@ export interface LiveState extends Base {
   status: "driving" | "stopped" | "paused" | "ended";
   observedAt: string;
   receivedAt: string;
+  warnings: Warning[] | null;
+  /** How far the fuel lasts at the consumption of the current trip. */
+  rangeM: number | null;
 }
 export interface Agent extends Base {
   registeredBy: string;
@@ -227,6 +230,8 @@ export interface Route extends Base {
   assumptions: Assumptions | null;
   notes: string;
   graph: string;
+  /** Uses the roads that members have driven. */
+  driven: boolean;
   stopCount: number;
 }
 export interface Stop {
@@ -294,7 +299,15 @@ export interface World extends Base {
   attribution: string;
   cargoCount: number;
   siteCount: number;
-  data: { cargos: Cargo[] | null; sites: Site[] | null; stops: { name: string; x: number; y: number }[] | null };
+  data: { cargos: Cargo[] | null; sites: Site[] | null; stops: { name: string; x: number; y: number }[] | null; places?: MapPlace[] | null };
+}
+/** A point of interest, such as a fuel station or a town. */
+export interface MapPlace {
+  kind: string;
+  name: string;
+  x: number;
+  y: number;
+  note?: string;
 }
 export interface Cargo {
   id: string;
@@ -364,6 +377,76 @@ export interface Trip extends Base {
   notes: string;
   quality: { positionCoverage: number; gapSeconds: number; positionJumps: number; refuels: number; fuelAnomalies: number } | null;
   condition: Condition | null;
+  stats: TripStats | null;
+}
+/** How a trip was driven. The style counts only what the player drove, not the autopilot. */
+export interface TripStats {
+  hardBrakes: number;
+  sharpTurns: number | null;
+  speedingS: number;
+  limitS: number;
+  idleS: number;
+  autopilotS: number;
+  styleM: number;
+  tonneKm: number | null;
+  zeroTo100S: number | null;
+  brake100M: number | null;
+}
+export interface Warning {
+  kind: string;
+  severity: "warning" | "critical";
+  message: string;
+}
+/** A job: a transport that a member can take. */
+export interface Order extends Base {
+  status: "open" | "taken" | "done";
+  cargo: string;
+  cargoName: string;
+  amount: number | null;
+  targetKg: number | null;
+  fromId: string;
+  fromName: string;
+  fromX: number;
+  fromY: number;
+  toId: string;
+  toName: string;
+  toX: number;
+  toY: number;
+  chain: string;
+  note: string;
+  createdBy: string;
+  assignee: string;
+  takenAt: string;
+  loadedAt: string;
+  doneAt: string;
+  deliveredKg: number;
+  deliveries: number;
+  automatic: boolean;
+}
+/** Cargo that was loaded (positive) or unloaded (negative). */
+export interface Handling extends Base {
+  session: string;
+  driver: string;
+  at: string;
+  kg: number;
+  position: Position | null;
+  siteName: string;
+  open: boolean;
+  order: string;
+}
+export interface Rank {
+  driver: string;
+  trips: number;
+  distanceM: number;
+  movingS: number;
+  deliveredKg: number;
+  deliveries: number;
+  jobs: number;
+  fuelUsedL: number;
+  fuelPer100Km: number | null;
+  fuelPer100Tkm: number | null;
+  hardPer100Km: number | null;
+  speedingShare: number | null;
 }
 /** The state of the vehicle over a trip. Damage goes from 0 (new) to 1. */
 export interface Condition {

@@ -16,16 +16,18 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/trips"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
+	"github.com/oldbear24/motortown-control/internal/shared/warn"
 )
 
 const (
-	tripInterval  = 15 * time.Second
-	purgeInterval = 10 * time.Minute
-	purgeBatch    = 5_000
-	cooldown      = 30 * time.Minute
-	lowFuelPct    = 15.0
-	keepNotices   = 30 * 24 * time.Hour
-	keepAudit     = 365 * 24 * time.Hour
+	tripInterval   = 15 * time.Second
+	purgeInterval  = 10 * time.Minute
+	weeklyInterval = 5 * time.Minute
+	purgeBatch     = 5_000
+	cooldown       = 30 * time.Minute
+	wearCooldown   = 12 * time.Hour
+	keepNotices    = 30 * 24 * time.Hour
+	keepAudit      = 365 * 24 * time.Hour
 )
 
 // Stats is the operational state shown to superusers.
@@ -101,6 +103,7 @@ func (r *Runner) Start() {
 		r.Rollup(time.Now().UTC())
 		r.report("alerts", r.Alerts(ctx, time.Now().UTC()))
 	})
+	loop(weeklyInterval, func(ctx context.Context) { r.report("weekly summary", r.Weekly(ctx, time.Now().UTC())) })
 	loop(purgeInterval, func(context.Context) { r.report("purge", r.Purge(time.Now().UTC())) })
 }
 
@@ -120,7 +123,86 @@ func (r *Runner) Rollup(now time.Time) {
 	r.report("sessions", err)
 	_, err = r.trips.ProcessDirty()
 	r.report("trips", err)
+	for _, o := range r.trips.Completed {
+		r.report("jobs", r.completed(o))
+	}
 	r.record(func(s *Stats) { s.LastRollup, s.LastRollupTook = now, time.Since(start) })
+}
+
+// completed tells the person who planned a job, and Discord, that it is done.
+func (r *Runner) completed(o *core.Record) error {
+	company, driver := o.GetString("company"), o.GetString("assignee")
+	message := fmt.Sprintf("%s delivered %.1f t of %s from %s to %s.", r.name(driver), o.GetFloat("deliveredKg")/1000, o.GetString("cargoName"), o.GetString("fromName"), o.GetString("toName"))
+	if planner := o.GetString("createdBy"); planner != "" && planner != driver {
+		if _, err := kit.Membership(r.app, company, planner); err == nil {
+			if err := r.store(company, planner, "job_done", "job:"+o.Id, "info", message, "orders", o.Id); err != nil {
+				return err
+			}
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return r.discord.Send(ctx, r.app, company, integrations.Plain(message))
+}
+
+// Weekly posts the summary of the last week to Discord, on Monday morning in the time zone
+// of the organization, or later if the server was off.
+func (r *Runner) Weekly(ctx context.Context, now time.Time) error {
+	configs, err := r.app.FindRecordsByFilter("integration_configs", "type = 'discord' && enabled = true && weekly = true", "", 0, 0)
+	if err != nil {
+		return err
+	}
+	for _, c := range configs {
+		company, err := r.app.FindRecordById("companies", c.GetString("company"))
+		if err != nil {
+			continue
+		}
+		zone, err := time.LoadLocation(company.GetString("timezone"))
+		if err != nil {
+			zone = time.UTC
+		}
+		local := now.In(zone)
+		week := integrations.Week(local)
+		if c.GetString("lastWeekly") == week || (local.Weekday() == time.Monday && local.Hour() < 8) {
+			continue
+		}
+		// First remembered, then sent: a summary that is lost is better than one that repeats.
+		c.Set("lastWeekly", week)
+		if err := r.app.Save(c); err != nil {
+			return err
+		}
+		monday := time.Date(local.Year(), local.Month(), local.Day()-(int(local.Weekday())+6)%7, 0, 0, 0, 0, zone)
+		text, err := trips.Summary(r.app, company, monday.AddDate(0, 0, -7), monday)
+		if err != nil {
+			return err
+		}
+		if text == "" {
+			continue // nobody drove
+		}
+		if err := r.discord.Send(ctx, r.app, company.Id, text); err != nil {
+			r.report("discord", err)
+		}
+	}
+	return nil
+}
+
+func (r *Runner) name(user string) string {
+	if u, err := r.app.FindRecordById("users", user); err == nil {
+		return u.GetString("name")
+	}
+	return "A driver"
+}
+
+// store saves a notification.
+func (r *Runner) store(company, recipient, kind, key, severity, message, sourceType, sourceID string) error {
+	c, err := r.app.FindCachedCollectionByNameOrId("notifications")
+	if err != nil {
+		return err
+	}
+	n := core.NewRecord(c)
+	n.Load(map[string]any{"company": company, "recipient": recipient, "type": kind, "dedupKey": key, "severity": severity,
+		"message": message, "sourceType": sourceType, "sourceId": sourceID})
+	return r.app.Save(n)
 }
 
 // Purge applies the retention periods in small batches, so that ingest is never blocked
@@ -189,15 +271,23 @@ func (r *Runner) Alerts(ctx context.Context, now time.Time) error {
 		var s protocol.Sample
 		_ = l.UnmarshalJSONField("metrics", &s)
 		fresh := now.Sub(l.GetDateTime("observedAt").Time()) < r.cfg.LostAfter
-		if fresh && s.FuelPercent != nil && *s.FuelPercent < lowFuelPct {
-			if err := r.notify(ctx, l, "low_fuel", "warning", fmt.Sprintf("Fuel is at %.0f %%.", *s.FuelPercent), now); err != nil {
-				return err
+		if fresh {
+			var rangeM *float64
+			_ = l.UnmarshalJSONField("rangeM", &rangeM)
+			for _, w := range warn.Check(&s, rangeM) {
+				pause := cooldown
+				if w.Kind == warn.TireWorn || w.Kind == warn.TireCritical || w.Kind == warn.EngineDamage {
+					pause = wearCooldown // it stays true until the next repair
+				}
+				if err := r.notify(ctx, l, w.Kind, w.Severity, w.Message, pause, now); err != nil {
+					return err
+				}
 			}
 		}
 		seen := agent.GetDateTime("lastSeen").Time()
 		if l.GetString("status") == "driving" && !seen.IsZero() && now.Sub(seen) > r.cfg.AgentOfflineAfter {
 			if err := r.notify(ctx, l, "agent_offline", "warning",
-				fmt.Sprintf("Agent %q went offline during a drive. It keeps recording and catches up when it reconnects.", agent.GetString("name")), now); err != nil {
+				fmt.Sprintf("Agent %q went offline during a drive. It keeps recording and catches up when it reconnects.", agent.GetString("name")), cooldown, now); err != nil {
 				return err
 			}
 		}
@@ -207,7 +297,7 @@ func (r *Runner) Alerts(ctx context.Context, now time.Time) error {
 		_ = json.Unmarshal([]byte(agent.GetString("health")), &health)
 		if health.DroppedSamples > 0 {
 			if err := r.notify(ctx, l, "samples_dropped", "info",
-				fmt.Sprintf("Agent %q dropped %d samples because its offline queue was full.", agent.GetString("name"), health.DroppedSamples), now); err != nil {
+				fmt.Sprintf("Agent %q dropped %d samples because its offline queue was full.", agent.GetString("name"), health.DroppedSamples), cooldown, now); err != nil {
 				return err
 			}
 		}
@@ -216,32 +306,21 @@ func (r *Runner) Alerts(ctx context.Context, now time.Time) error {
 }
 
 // notify stores one notification per type, agent and cooldown period.
-func (r *Runner) notify(ctx context.Context, live *core.Record, kind, severity, message string, now time.Time) error {
+func (r *Runner) notify(ctx context.Context, live *core.Record, kind, severity, message string, pause time.Duration, now time.Time) error {
 	recipient, company := live.GetString("driver"), live.GetString("company")
 	if _, err := kit.Membership(r.app, company, recipient); err != nil {
 		return nil // the driver left
 	}
 	key := kind + ":" + live.GetString("agent")
 	_, err := r.app.FindFirstRecordByFilter("notifications", "recipient = {:r} && dedupKey = {:k} && created >= {:t}",
-		dbx.Params{"r": recipient, "k": key, "t": now.Add(-cooldown).UTC().Format(types.DefaultDateLayout)})
+		dbx.Params{"r": recipient, "k": key, "t": now.Add(-pause).UTC().Format(types.DefaultDateLayout)})
 	if err == nil {
 		return nil
 	}
-	c, err := r.app.FindCachedCollectionByNameOrId("notifications")
-	if err != nil {
+	if err := r.store(company, recipient, kind, key, severity, message, "agents", live.GetString("agent")); err != nil {
 		return err
 	}
-	n := core.NewRecord(c)
-	n.Load(map[string]any{"company": company, "recipient": recipient, "type": kind, "dedupKey": key, "severity": severity,
-		"message": message, "sourceType": "agents", "sourceId": live.GetString("agent")})
-	if err := r.app.Save(n); err != nil {
-		return err
-	}
-	name := "A driver"
-	if u, err := r.app.FindRecordById("users", recipient); err == nil {
-		name = u.GetString("name")
-	}
-	if err := r.discord.Send(ctx, r.app, company, name+": "+message); err != nil {
+	if err := r.discord.Send(ctx, r.app, company, integrations.Plain(r.name(recipient)+": "+message)); err != nil {
 		r.report("discord", err) // the notification itself was stored
 	}
 	return nil

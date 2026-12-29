@@ -105,4 +105,11 @@
 .site-name { background: var(--surface); color: var(--ink); border: 0; padding: 3px 6px 1px; font: 600 12px/1.3 var(--font-sans); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); }
 .site-name::before { display: none; }
 .leaflet-tooltip { background: var(--surface); color: var(--ink); border-color: var(--line); font: inherit; font-size: 13px; }
+.place-marker { display: grid; place-items: center; width: 20px; height: 20px; border-radius: 5px; border: 1.5px solid #fff; box-shadow: 0 1px 2px rgb(0 0 0 / 0.35); }
+.place-marker svg { width: 14px; height: 14px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.far .place-marker { transform: scale(0.45); }
+.far .place-marker svg { visibility: hidden; }
+.town-name { padding: 0; border: 0; background: none; box-shadow: none; color: #fff; font: 750 14px/1.2 var(--font-sans); text-shadow: 0 0 3px #17232d, 0 0 3px #17232d, 0 0 3px #17232d; pointer-events: none; }
+.town-name.landmark { font-weight: 550; font-size: 12px; }
+.town-name::before { display: none; }
 .stop-marker { display: grid; place-items: center; border-radius: 50%; background: #fff; color: #17232d; border: 3px solid #0b5cad; font-weight: 750; font-size: 12px; line-height: 1; padding-top: 2px; }

@@ -1,6 +1,6 @@
 import L from "leaflet";
 import { applyAffine, fromLatLng, headingToCss, imageMatrix, toLatLng } from "../../lib/coords";
-import type { Affine, MapPoint, Position } from "../../types";
+import type { Affine, MapPlace, MapPoint, Position } from "../../types";
 
 export type XY = { x: number; y: number };
 
@@ -161,21 +161,28 @@ export interface SiteMarker {
   strong?: boolean;
 }
 
+export interface PlaceMarker extends MapPlace {
+  label: string;
+  icon?: string | undefined;
+  color?: string | undefined;
+}
+
 /** All drawing on the Leaflet map. React components only pass data in. */
 export class WorldMap {
   readonly map: L.Map;
   private markers = new Map<string, L.Marker>();
-  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), cursor: L.layerGroup(), sites: L.layerGroup(), names: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
+  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), cursor: L.layerGroup(), sites: L.layerGroup(), names: L.layerGroup(), places: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
   private grid = new (Grid as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({ minZoom: -8, maxZoom: 3, noWrap: true });
   private readonly driven: DrivenRoads;
   private resize: ResizeObserver;
   private named: SiteMarker[] = [];
+  private towns: PlaceMarker[] = [];
   onClick: ((p: XY) => void) | null = null;
   /** When set, clicking a place reports it instead of showing its name. */
   onPlace: ((p: MapPoint) => void) | null = null;
 
   constructor(element: HTMLElement) {
-    this.map = L.map(element, { crs: L.CRS.Simple, minZoom: -8, maxZoom: 3, zoomSnap: 0.25, zoomDelta: 0.75, attributionControl: false, zoomControl: false, center: [0, 0], zoom: -3 });
+    this.map = L.map(element, { crs: L.CRS.Simple, minZoom: -8, maxZoom: 3, zoomSnap: 0.25, fadeAnimation: false, zoomDelta: 0.75, attributionControl: false, zoomControl: false, center: [0, 0], zoom: -3 });
     L.control.zoom({ position: "bottomright" }).addTo(this.map);
     L.control.scale({ position: "bottomleft", imperial: false }).addTo(this.map);
     L.control.attribution({ position: "bottomleft", prefix: false }).addTo(this.map);
@@ -281,6 +288,35 @@ export class WorldMap {
     this.nameSites();
   }
 
+  /** Points of interest: icons with a description, and towns as names. */
+  setPlaces(places: PlaceMarker[]): void {
+    this.groups.places.clearLayers();
+    this.towns = places.filter((p) => !p.icon);
+    for (const p of places) {
+      if (!p.icon) continue;
+      const el = document.createElement("div");
+      el.className = "place-marker";
+      el.style.background = p.color ?? "#51606b";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", p.icon);
+      svg.append(path);
+      el.append(svg);
+      const box = document.createElement("div");
+      for (const [i, line] of [p.name, p.note].entries()) {
+        if (!line) continue;
+        const row = document.createElement(i ? "div" : "strong");
+        row.textContent = line;
+        box.append(row);
+      }
+      L.marker(toLatLng(p.x, p.y), { icon: L.divIcon({ html: el, className: "", iconSize: [20, 20] }), title: `${p.label}: ${p.name}`, alt: `${p.label}: ${p.name}`, keyboard: false, zIndexOffset: -500 })
+        .bindPopup(box)
+        .addTo(this.groups.places);
+    }
+    this.nameSites();
+  }
+
   /** Writes the names of the large places, as long as they do not cover each other. */
   private nameSites = () => {
     this.groups.names.clearLayers();
@@ -292,6 +328,16 @@ export class WorldMap {
       if (taken.some((t) => Math.abs(t.y - y) < 24 && x < t.x + t.w && t.x < x + w)) continue;
       taken.push({ x, y, w });
       L.tooltip({ permanent: true, direction: "right", offset: [8, 0], className: "site-name" }).setLatLng(at).setContent(text(s.title)).addTo(this.groups.names);
+    }
+    // Icons would cover the whole map when it is seen from far away.
+    this.map.getContainer().classList.toggle("far", this.map.getZoom() < -3.4);
+    for (const p of this.towns) {
+      const at = toLatLng(p.x, p.y);
+      const { x, y } = this.map.latLngToContainerPoint(at);
+      const w = 10 + p.name.length * 8;
+      if (taken.some((t) => Math.abs(t.y - y) < 20 && x - w / 2 < t.x + t.w && t.x < x + w / 2)) continue;
+      taken.push({ x: x - w / 2, y, w });
+      L.tooltip({ permanent: true, direction: "center", className: `town-name ${p.kind}` }).setLatLng(at).setContent(text(p.name)).addTo(this.groups.names);
     }
   };
 

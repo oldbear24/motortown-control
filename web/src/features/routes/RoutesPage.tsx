@@ -23,7 +23,7 @@ export default function RoutesPage() {
 
   const duplicate = async (r: Route) => {
     try {
-      const { id } = await call<{ id: string }>("POST", "/routes/save", { company: company.id, name: `${r.name} copy`.slice(0, 80), type: r.type, status: "draft", loop: r.loop, notes: r.notes, graph: r.graph, assumptions: r.assumptions ?? {}, stops: stopsOf(r.id) });
+      const { id } = await call<{ id: string }>("POST", "/routes/save", { company: company.id, name: `${r.name} copy`.slice(0, 80), type: r.type, status: "draft", loop: r.loop, notes: r.notes, graph: r.driven ? "driven" : r.graph, assumptions: r.assumptions ?? {}, stops: stopsOf(r.id) });
       say("Route duplicated");
       navigate(`/routes/${id}`);
     } catch (e) {
@@ -83,7 +83,7 @@ function Comparison({ routes, stopsOf }: { routes: Route[]; stopsOf: (id: string
   const results = useQueries({
     queries: routes.map((r) => ({
       queryKey: ["compare", r.id, r.updated, stopsOf(r.id)],
-      queryFn: () => call<Preview>("POST", "/routes/preview", { company: company.id, stops: stopsOf(r.id), loop: r.loop, graph: r.graph, assumptions: r.assumptions ?? {} }),
+      queryFn: () => call<Preview>("POST", "/routes/preview", { company: company.id, stops: stopsOf(r.id), loop: r.loop, graph: r.driven ? "driven" : r.graph, assumptions: r.assumptions ?? {} }),
     })),
   });
   const money = (v: number | null | undefined) => (v == null ? UNAVAILABLE : `${num(v)} ${company.currencyLabel}`);

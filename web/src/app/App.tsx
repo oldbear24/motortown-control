@@ -23,6 +23,9 @@ const TripsPage = lazy(() => import("../features/trips/TripsPage"));
 const TripPage = lazy(() => import("../features/trips/TripPage"));
 const ConditionPage = lazy(() => import("../features/condition/ConditionPage"));
 const ProductionPage = lazy(() => import("../features/production/ProductionPage"));
+const JobsPage = lazy(() => import("../features/jobs/JobsPage"));
+const RankingPage = lazy(() => import("../features/ranking/RankingPage"));
+const CockpitPage = lazy(() => import("../features/cockpit/CockpitPage"));
 const AnalyticsPage = lazy(() => import("../features/analytics/AnalyticsPage"));
 const SettingsPage = lazy(() => import("../features/settings/SettingsPage"));
 const ProfilePage = lazy(() => import("../features/settings/ProfilePage"));
@@ -70,6 +73,7 @@ function SignedIn({ user }: { user: AppState["user"] }) {
 }
 
 function InCompany({ user, company, companies, select }: { user: AppState["user"]; company: Company; companies: Company[]; select: (id: string) => void }) {
+  const location = useLocation();
   const members = useCollection<Membership>("memberships", company.id, { expand: "user" });
   const thresholds = useThresholds(company.id);
   const client = useQueryClient();
@@ -92,6 +96,9 @@ function InCompany({ user, company, companies, select }: { user: AppState["user"
       {() =>
         state && (
           <AppContext value={state}>
+            {location.pathname === "/cockpit" ? (
+              <Suspense fallback={null}><CockpitPage /></Suspense>
+            ) : (
             <Shell>
               <Suspense fallback={<p role="status" className="p-6 text-soft">Loading…</p>}>
                 <Routes>
@@ -103,6 +110,8 @@ function InCompany({ user, company, companies, select }: { user: AppState["user"
                   <Route path="/routes/:id" element={<RouteEditorPage />} />
                   <Route path="/trips" element={<TripsPage />} />
                   <Route path="/trips/:id" element={<TripPage />} />
+                  <Route path="/jobs" element={<JobsPage />} />
+                  <Route path="/ranking" element={<RankingPage />} />
                   <Route path="/condition" element={<ConditionPage />} />
                   <Route path="/production" element={<ProductionPage />} />
                   <Route path="/analytics" element={<AnalyticsPage />} />
@@ -113,6 +122,7 @@ function InCompany({ user, company, companies, select }: { user: AppState["user"
                 </Routes>
               </Suspense>
             </Shell>
+            )}
           </AppContext>
         )
       }

@@ -28,6 +28,8 @@ type Config struct {
 	SampleMillis int  `json:"sampleMillis"`
 	UploadMillis int  `json:"uploadMillis"`
 	StoreMaxMB   int  `json:"storeMaxMb"`
+	// Sound plays a tone with a new warning.
+	Sound bool `json:"sound"`
 	// AutoUpdate installs newer versions of the app while it is not needed.
 	AutoUpdate bool `json:"autoUpdate"`
 	// LastServer fills the form after a disconnect.
@@ -39,7 +41,7 @@ func (c Config) Connected() bool { return c.ServerURL != "" && c.AgentID != "" }
 
 // Default returns safe defaults.
 func Default() Config {
-	return Config{ListenAddress: "127.0.0.1:33330", SampleMillis: 1000, UploadMillis: 1000, StoreMaxMB: 500, AutoUpdate: true}
+	return Config{ListenAddress: "127.0.0.1:33330", SampleMillis: 1000, UploadMillis: 1000, StoreMaxMB: 500, AutoUpdate: true, Sound: true}
 }
 
 // Dir returns the per-user data directory. MTFLEET_AGENT_DIR overrides it, for tests and

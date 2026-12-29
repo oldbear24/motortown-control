@@ -1,23 +1,24 @@
 import { useMemo } from "react";
 import { useCollection } from "../../lib/data";
 import { duration, num } from "../../lib/format";
-import type { Amount, Cargo, Recipe, Route, Site, Stop, World } from "../../types";
+import type { Amount, Cargo, MapPlace, Recipe, Route, Site, Stop, World } from "../../types";
 
 /** What an imported world says about cargo. Nothing here is measured in the game. */
 export interface Economy {
   cargos: Map<string, Cargo>;
   sites: Map<string, Site>;
   stops: { name: string; x: number; y: number }[];
+  places: MapPlace[];
 }
 export function economyOf(data: World["data"]): Economy {
-  return { cargos: new Map((data.cargos ?? []).map((c) => [c.id, c])), sites: new Map((data.sites ?? []).map((s) => [s.id, s])), stops: data.stops ?? [] };
+  return { cargos: new Map((data.cargos ?? []).map((c) => [c.id, c])), sites: new Map((data.sites ?? []).map((s) => [s.id, s])), stops: data.stops ?? [], places: data.places ?? [] };
 }
 
 /** The newest imported world that describes production, or null. */
 export function useEconomy(company: string): { economy: Economy | null; loading: boolean } {
   const worlds = useCollection<World>("worlds", company, { live: false });
   const economy = useMemo(() => {
-    const world = worlds.data?.findLast((w) => w.siteCount > 0 || w.data.stops?.length);
+    const world = worlds.data?.findLast((w) => w.siteCount > 0 || w.data.stops?.length || w.data.places?.length);
     return world ? economyOf(world.data) : null;
   }, [worlds.data]);
   return { economy, loading: worlds.isPending };

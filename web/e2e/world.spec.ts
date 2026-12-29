@@ -36,6 +36,14 @@ test("a world file brings the map and the production sites", async () => {
   await expect(page.locator("img.world-image")).toHaveCount(2);
   await page.getByLabel("Production sites (4)").check();
   await expect(page.locator(".leaflet-roads-pane path")).toHaveCount(4);
+  await expect(page.locator(".town-name", { hasText: "Newport" })).toBeVisible();
+  const places = page.locator(".place-marker");
+  await expect(places).toHaveCount(1); // fuel; houses are off at first
+  await page.getByLabel("Houses (1)").check();
+  await expect(places).toHaveCount(2);
+  await page.getByTitle("Fuel: Harbour fuel").click();
+  await expect(page.locator(".leaflet-popup", { hasText: "Diesel" })).toBeVisible();
+  await page.getByLabel("Houses (1)").uncheck();
 });
 
 test("a production chain becomes a cargo route", async () => {
@@ -64,6 +72,27 @@ test("a production chain becomes a cargo route", async () => {
   await expect(page.getByRole("link", { name: "Coal: Coal Pit to Steel Mill" })).toBeVisible();
 });
 
+test("a chain becomes jobs, and a member takes one", async () => {
+  await page.goto("/production?cargo=Coil");
+  await page.getByRole("button", { name: "Create 2 jobs for members" }).click();
+  const open = page.locator("section", { has: page.getByRole("heading", { name: "Open jobs" }) });
+  await expect(open.getByRole("listitem")).toHaveCount(2);
+  await expect(open.getByText(/2\.1 km straight/)).toBeVisible();
+  await open.getByRole("listitem").filter({ hasText: "20 × Iron Ore" }).getByRole("button", { name: "Take job" }).click();
+  const mine = page.locator("section", { has: page.getByRole("heading", { name: "My jobs" }) });
+  await expect(mine.getByText("you: not loaded yet")).toBeVisible();
+  await page.getByRole("button", { name: "Add job" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add job" });
+  await dialog.getByLabel("Cargo").fill("Coal");
+  await dialog.getByLabel("Load at").fill("coal pit");
+  await dialog.getByLabel("Deliver to").fill("nowhere");
+  await dialog.getByRole("button", { name: "Add job" }).click();
+  await expect(page.getByText("Choose both places from the list.")).toBeVisible();
+  await dialog.getByLabel("Deliver to").fill("Steel Mill");
+  await dialog.getByRole("button", { name: "Add job" }).click();
+  await expect(open.getByText("Coal, Coal Pit to Steel Mill", { exact: true })).toBeVisible();
+});
+
 // The game gives the vehicles of players negative IDs, which are not unique.
 test("a vehicle is linked once and stays linked", async () => {
   await page.goto("/agents");
@@ -83,6 +112,17 @@ test("a vehicle is linked once and stays linked", async () => {
   await dialog.getByRole("button", { name: "Add and link" }).click();
   await expect(page.getByRole("heading", { name: "My Semi" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Show trip" })).toBeVisible({ timeout: 60_000 });
+
+  // The job, and the same drive on a phone next to the monitor.
+  await expect(page.getByText("20 × Iron Ore, North Mine to Ore Ramp")).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.getByRole("button", { name: "Second screen" }).click();
+  await expect(page.getByText("Job: 20 × Iron Ore, North Mine to Ore Ramp")).toBeVisible();
+  await expect(page.getByText("Coolant")).toBeVisible();
+  await expect(page.getByRole("navigation")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.setViewportSize({ width: 1360, height: 860 });
 
   await agent.stop(); // the app is restarted, so a new drive begins
   drive();
@@ -113,6 +153,16 @@ test("tyre wear and everything else can be looked up later", async () => {
   for (const subject of ["Driving", "Engine and fuel", "Load and route", "Movement", "Lights and signals", "Surroundings"]) await expect(page.getByRole("button", { name: subject, exact: true })).toBeVisible();
   await page.getByRole("slider").fill("0");
   await expect(page.getByRole("row", { name: /Rear axle, left/ })).toContainText("Asphalt");
+  await expect(page.getByText("Fuel for 100 tonne-km")).toBeVisible();
+  await page.goto("/jobs");
+  await page.getByRole("button", { name: "Mark as done" }).click();
+  await expect(page.locator("section", { has: page.getByRole("heading", { name: "Done" }) }).getByText(/Olga Owner/)).toBeVisible();
+  await page.goto("/ranking");
+  await expect(page.getByRole("listitem").filter({ hasText: "Olga Owner" })).toContainText("1");
+  await page.getByLabel("Ranked by").selectOption({ label: "Jobs done" });
+  await expect(page.getByRole("row", { name: /Olga Owner/ })).toBeVisible();
+  await page.goto("/routes/new"); // distances follow the roads of the drive
+  await expect(page.getByLabel("Roads")).toHaveValue("driven");
   await page.goto("/condition");
   await expect(page.getByLabel("Vehicle")).toHaveValue(/^[a-z0-9]{15}$/);
   await expect(page.getByRole("figure", { name: /Wear, front axle/ }).locator(".recharts-line").first()).toBeVisible();

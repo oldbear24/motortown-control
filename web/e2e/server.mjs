@@ -8,8 +8,11 @@ import { join, resolve } from "node:path";
 for (const name of readdirSync(tmpdir())) {
   if (!/^fleet-(e2e|agent)-\w{6}$/.test(name)) continue;
   const old = join(tmpdir(), name);
-  const changed = statSync(old, { throwIfNoEntry: false })?.mtimeMs; // another run may remove it at this moment
-  if (changed !== undefined && Date.now() - changed > 3_600_000) rmSync(old, { recursive: true, force: true });
+  try {
+    if (Date.now() - statSync(old).mtimeMs > 3_600_000) rmSync(old, { recursive: true, force: true });
+  } catch {
+    // Another run removes the same folder at this moment.
+  }
 }
 
 const exe = resolve("..", "bin", process.platform === "win32" ? "server.exe" : "server");

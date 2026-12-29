@@ -90,7 +90,7 @@ describe("vehicle condition", () => {
   it("follows the wear of one vehicle over its trips", () => {
     render(<ConditionView link={(t) => t.id} trips={[trip("t3", 22, "a", condition(0.1, 0.12)), trip("t1", 20, "a", condition(0.3, 0.45)), trip("t2", 21, "b", condition(0.9, 0.95)), trip("old", 10, "a", null)]} />);
     expect((screen.getByLabelText("Vehicle") as HTMLSelectElement).value).toBe("a"); // driven last
-    expect([...document.querySelectorAll("tbody tr td:first-child")].map((x) => x.textContent)).toEqual(["t3", "t1"]);
+    expect([...screen.getByRole("table", { name: "Condition by trip" }).querySelectorAll("tbody tr td:first-child")].map((x) => x.textContent)).toEqual(["t3", "t1"]);
     expect(screen.getByText("30.0 % to 45.0 %")).toBeTruthy();
     expect(screen.getByText("Overheated for 12 s")).toBeTruthy();
     const chart = screen.getByRole("figure", { name: /Wear, axle/ });

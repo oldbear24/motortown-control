@@ -61,7 +61,7 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 	get("/trips/{id}/track", func(r *http.Request) (any, error) { return e.Store.Track(r.PathValue("id")) })
 	post("/trips/{id}/delete", func(r *http.Request) (any, error) { return nil, e.Store.DeleteTrip(r.PathValue("id")) })
 	get("/roads", h.roads)
-	get("/maps", func(*http.Request) (any, error) { return e.MapImages(), nil })
+	get("/maps", func(*http.Request) (any, error) { return e.World(), nil })
 	h.mux.HandleFunc("GET /local/maps/{id}", func(w http.ResponseWriter, r *http.Request) {
 		file := e.Maps.Path(r.PathValue("id"))
 		if file == "" {
@@ -73,6 +73,10 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 	})
 	get("/team", func(r *http.Request) (any, error) { return e.Team(r.Context()) })
 	get("/team/roads", func(r *http.Request) (any, error) { return e.TeamRoads(r.Context(), number(r, "after")) })
+	get("/orders", func(r *http.Request) (any, error) { return e.Orders(r.Context()) })
+	post("/orders/{id}/{action}", func(r *http.Request) (any, error) {
+		return nil, e.ChangeOrder(r.Context(), r.PathValue("id"), r.PathValue("action"))
+	})
 	post("/connect", h.connect)
 	post("/connect/cancel", func(*http.Request) (any, error) { e.CancelConnect(); return nil, nil })
 	post("/disconnect", func(r *http.Request) (any, error) {
@@ -161,7 +165,7 @@ func (h *Handler) state(*http.Request) (any, error) {
 		"update": updates,
 		"status": h.Engine.Status(), "connected": cfg.Connected(), "lastServer": cfg.LastServer,
 		"unsentTrips": h.Engine.Store.Unsent(), "waitingForBrowser": waiting, "connectProblem": Sentence(problem),
-		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autoUpdate": cfg.AutoUpdate, "autostart": autostart, "autostartAvailable": tray.Available},
+		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autoUpdate": cfg.AutoUpdate, "sound": cfg.Sound, "autostart": autostart, "autostartAvailable": tray.Available},
 	}, nil
 }
 
@@ -206,6 +210,7 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		ShareMoney *bool   `json:"shareMoney"`
 		Autostart  *bool   `json:"autostart"`
 		AutoUpdate *bool   `json:"autoUpdate"`
+		Sound      *bool   `json:"sound"`
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -219,6 +224,9 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		if in.Port != nil {
 			host, _, _ := strings.Cut(c.ListenAddress, ":")
 			c.ListenAddress = host + ":" + *in.Port
+		}
+		if in.Sound != nil {
+			c.Sound = *in.Sound
 		}
 		if in.AutoUpdate != nil {
 			c.AutoUpdate = *in.AutoUpdate

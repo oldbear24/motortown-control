@@ -21,6 +21,8 @@ import (
 
 	"github.com/oldbear24/motortown-control/internal/agent/config"
 	"github.com/oldbear24/motortown-control/internal/agent/credentials"
+	"github.com/oldbear24/motortown-control/internal/agent/decoder"
+	"github.com/oldbear24/motortown-control/internal/agent/decoder/fixture"
 	"github.com/oldbear24/motortown-control/internal/agent/diagnostics"
 	"github.com/oldbear24/motortown-control/internal/agent/providers"
 	"github.com/oldbear24/motortown-control/internal/backend/testutil"
@@ -371,5 +373,56 @@ func TestFloodIsBounded(t *testing.T) {
 	w.eventually("flood counted", func() bool { return status().Packets > 1000 })
 	if s := status(); len(s.Invalid) > 8 || s.QueuedSamples != 0 {
 		t.Fatalf("%+v", s)
+	}
+}
+
+// A tone is played once per kind of warning, and a value around its limit does not repeat it.
+func TestWarningsPlayOneTone(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	tones := 0
+	e, err := Open(Options{Dir: dir, Version: "1", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Beep: func() { tones++ }, NoReceive: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer e.Release()
+	show := func(coolant, damage float32) Live {
+		t.Helper()
+		p, err := decoder.Decode(fixture.Encode(fixture.Fields{Minor: 2, TimestampUs: 1, Flags: 2, RotationXYZW: [4]float32{0, 0, 0, 1}, RPM: 1000, MaxRPM: 2000, CoolantTempC: coolant,
+			FuelType: 2, FuelRatio: 0.5, FuelAmount: 50, FuelCapacity: 100, DestinationM: -1, Wheels: []fixture.Wheel{{Damage: damage}}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		e.mu.Lock()
+		e.packet, e.packetAt = p, time.Now()
+		e.mu.Unlock()
+		e.warn(t.Context())
+		return e.Live()
+	}
+	if l := show(90, 0.1); len(l.Warnings) != 0 || tones != 0 {
+		t.Fatalf("%+v, %d tones", l.Warnings, tones)
+	}
+	for _, c := range []float32{101, 99, 102, 98, 103} {
+		show(c, 0.1)
+	}
+	if tones != 1 {
+		t.Fatalf("%d tones for one warning", tones)
+	}
+	if l := show(103, 0.8); len(l.Warnings) != 2 || tones != 2 {
+		t.Fatalf("%+v, %d tones", l.Warnings, tones)
+	}
+	if err := e.Configure(func(c *config.Config) { c.Sound = false }); err != nil {
+		t.Fatal(err)
+	}
+	show(103, 0.95)
+	if tones != 2 {
+		t.Fatal("a tone although the sound is off")
+	}
+	e.mu.Lock()
+	e.packetAt = time.Now().Add(-time.Minute)
+	e.mu.Unlock()
+	e.warn(t.Context())
+	if l := e.Live(); len(l.Warnings) != 0 {
+		t.Fatal("warnings stay after the drive")
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/pocketbase/dbx"
@@ -69,13 +70,14 @@ func (d *Discord) status(e *core.RequestEvent) error {
 	}
 	r := d.find(e.App, company)
 	return e.JSON(http.StatusOK, map[string]bool{"available": d.key != nil,
-		"configured": r != nil && r.GetString("secret") != "", "enabled": r != nil && r.GetBool("enabled")})
+		"configured": r != nil && r.GetString("secret") != "", "enabled": r != nil && r.GetBool("enabled"), "weekly": r == nil || r.GetBool("weekly")})
 }
 
 func (d *Discord) configure(e *core.RequestEvent) error {
 	var in struct {
 		Company    string  `json:"company"`
 		Enabled    bool    `json:"enabled"`
+		Weekly     *bool   `json:"weekly"`
 		WebhookURL *string `json:"webhookUrl"` // absent keeps the stored one, empty removes it
 	}
 	if err := kit.Decode(e, 8<<10, &in); err != nil {
@@ -98,6 +100,14 @@ func (d *Discord) configure(e *core.RequestEvent) error {
 		r = core.NewRecord(c)
 		r.Set("company", in.Company)
 		r.Set("type", "discord")
+		r.Set("weekly", true)
+		r.Set("lastWeekly", Week(time.Now().UTC())) // the first summary comes next Monday
+	}
+	if in.Weekly != nil {
+		if *in.Weekly && !r.GetBool("weekly") {
+			r.Set("lastWeekly", Week(time.Now().UTC()))
+		}
+		r.Set("weekly", *in.Weekly)
 	}
 	if in.WebhookURL != nil {
 		sealed := ""
@@ -123,6 +133,17 @@ func (d *Discord) configure(e *core.RequestEvent) error {
 	}
 	return e.NoContent(http.StatusNoContent)
 }
+
+// Week names a calendar week.
+func Week(t time.Time) string {
+	year, week := t.ISOWeek()
+	return fmt.Sprintf("%d-W%02d", year, week)
+}
+
+var formatting = strings.NewReplacer("*", "", "_", " ", "~", "", "`", "", "|", "", ">", "", "[", "(", "]", ")")
+
+// Plain removes characters with which a name could format or link a message.
+func Plain(s string) string { return formatting.Replace(s) }
 
 // Send posts a message if the company enabled the integration. Errors never contain the
 // webhook URL, which is a credential.

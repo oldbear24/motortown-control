@@ -83,6 +83,7 @@ func show(ctx context.Context, o *options) error {
 			icon.Update(s)
 		}
 	}
+	o.engine.Beep = tray.Beep
 	engine, err := runner.Open(o.engine)
 	running := errors.Is(err, runner.ErrRunning)
 	if err != nil && !running {

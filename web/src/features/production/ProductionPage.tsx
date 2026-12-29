@@ -5,6 +5,7 @@ import { Button, Empty, Input, Page, Panel, Select, Table, useFeedback } from ".
 import { call } from "../../lib/api";
 import { distance, num, withUnit } from "../../lib/format";
 import type { Site } from "../../types";
+import { createJobs, useDistances, wayText } from "../jobs/JobsPage";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import { useMapLayers } from "../map/useMapLayers";
 import { type Economy, type Haul, type Maker, cargoName, makers, needs, plan, recipeText, routeFor, straight, useEconomy } from "./economy";
@@ -99,8 +100,20 @@ function Supply({ e, cargo, made }: { e: Economy; cargo: string; made: Maker[] }
     map.setSites(places.map((s) => ({ x: s.x, y: s.y, title: s.name, lines: [s.kind], strong: true })));
     if (places.length) map.fit(places);
   }, [map, hauls, target]);
+  const ways = useDistances(company.id, hauls.map((h) => [h.from.x, h.from.y, h.to.x, h.to.y]));
   if (!target) return null;
   const name = `${cargoName(e, cargo)} chain`;
+  const jobs = async () => {
+    setBusy(true);
+    try {
+      await createJobs(company.id, hauls.map((h) => ({ cargo: h.cargo, cargoName: cargoName(e, h.cargo), amount: h.amount, massKg: e.cargos.get(h.cargo)?.massKg ?? null, from: h.from, to: h.to, chain: `${name} for ${target.site.name}`.slice(0, 80), note: "" })));
+      say(`${hauls.length} jobs created`);
+      navigate("/jobs");
+    } catch (error) {
+      fail(error);
+    }
+    setBusy(false);
+  };
   const separate = async () => {
     setBusy(true);
     try {
@@ -121,21 +134,22 @@ function Supply({ e, cargo, made }: { e: Economy; cargo: string; made: Maker[] }
       <div className="my-4 h-80 overflow-hidden rounded-lg border border-line">
         <WorldMapView onReady={setMap} label="Map of the production chain" />
       </div>
-      <Table caption="Transports of this production chain, raw material first" head={["", "Cargo", "Load at", "Deliver to", "Straight line"]}>
+      <Table caption="Transports of this production chain, raw material first" head={["", "Cargo", "Load at", "Deliver to", "Distance"]}>
         {hauls.map((h, i) => (
           <tr key={`${h.cargo}/${h.from.id}/${h.to.id}`}>
             <td className="font-bold">{i + 1}</td>
             <td><strong>{num(h.amount)} × {cargoName(e, h.cargo)}</strong></td>
             <td><Source e={e} haul={h} onChoose={(id) => setChoice({ ...choice, [h.key]: id })} /></td>
             <td>{place(h.to)}{h.to !== h.user && <span className="block text-sm text-soft">for {h.user.name}</span>}</td>
-            <td>{distance(h.metres)}</td>
+            <td>{wayText(ways.data?.[i] ?? { m: h.metres, road: false })}</td>
           </tr>
         ))}
       </Table>
       {missing.length > 0 && <p className="mt-3 text-soft">Not made anywhere in the data: {missing.map((m) => `${num(m.amount)} × ${m.cargo.map((c) => cargoName(e, c)).slice(0, 3).join(" or ")}`).join(", ")}.</p>}
       {can.plan && hauls.length > 0 && (
         <div className="mt-4 flex flex-wrap gap-2">
-          <Button tone="primary" onClick={() => navigate("/routes/new", { state: { draft: routeFor(e, name, hauls) } })}>Plan as one cargo route</Button>
+          <Button tone="primary" busy={busy} onClick={() => void jobs()}>Create {hauls.length === 1 ? "a job" : `${hauls.length} jobs`} for members</Button>
+          <Button onClick={() => navigate("/routes/new", { state: { draft: routeFor(e, name, hauls) } })}>Plan as one cargo route</Button>
           {hauls.length > 1 && <Button busy={busy} onClick={() => void separate()}>Create {hauls.length} routes, one per transport</Button>}
         </div>
       )}

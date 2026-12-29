@@ -46,6 +46,7 @@ use a long password. The server never opens a browser. Whoever can read the log 
 - The app cannot tell the game's packets from those of another program on the same PC. A member can falsify their own data.
 - The app installs updates only with the project's signature ([ADR 0008](decisions/0008-automatic-updates.md)). The signing key is a secret of the repository.
 - Imported world files are checked strictly: sizes, image types, references and numbers. Their texts are shown as text only.
+- Jobs trust the telemetry, which a member can falsify on the own PC. They are a help for playing together, not a proof.
 - Organizations can add images to their map. The project does not check whether they are allowed to use them.
 - PocketBase 0.40 contains `disintegration/imaging`, which can crash on crafted TIFF files; no fix exists. TIFF uploads are
   not accepted, and only administrators can upload images.

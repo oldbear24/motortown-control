@@ -12,6 +12,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"regexp"
 	"slices"
 
 	"github.com/pocketbase/dbx"
@@ -23,8 +24,8 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/routing"
 )
 
-// Format is the version of the file that this server reads.
-const Format = 1
+// Format is the newest version of the file that this server reads. Version 2 added places.
+const Format = 2
 
 const (
 	fileLimit  = 64 << 20
@@ -50,6 +51,7 @@ type Data struct {
 	Cargos []Cargo `json:"cargos"`
 	Sites  []Site  `json:"sites"`
 	Stops  []Stop  `json:"stops"`
+	Places []Place `json:"places"`
 }
 
 // Image is a map image. Its edges are parallel to the axes of the world.
@@ -105,6 +107,17 @@ type Stop struct {
 	Y    float64 `json:"y"`
 }
 
+// Place is a point of interest, such as a fuel station or a town.
+type Place struct {
+	Kind string  `json:"kind"`
+	Name string  `json:"name"`
+	X    float64 `json:"x"`
+	Y    float64 `json:"y"`
+	Note string  `json:"note,omitempty"`
+}
+
+var placeKind = regexp.MustCompile(`^[a-z_]{1,24}$`)
+
 // Register installs the routes.
 func Register(se *core.ServeEvent) {
 	se.Router.Group(kit.Prefix).POST("/worlds/import", kit.Handle(importWorld)).Bind(apis.BodyLimit(fileLimit))
@@ -132,14 +145,14 @@ func within(vs ...float64) bool {
 
 // Validate checks everything that the pages rely on.
 func (w *World) Validate() error {
-	if w.Format != Format {
+	if w.Format < 1 || w.Format > Format {
 		return bad("its format %d is not supported", w.Format)
 	}
 	if err := errors.Join(word("the name", w.Name, 80, true), word("the version", w.Version, 40, false), word("the source", w.Source, 300, true),
 		word("the license", w.License, 200, true), word("the attribution", w.Attribution, 300, false)); err != nil {
 		return err
 	}
-	if len(w.Images) > 40 || len(w.Cargos) > 2000 || len(w.Sites) > 5000 || len(w.Stops) > 5000 {
+	if len(w.Images) > 40 || len(w.Cargos) > 2000 || len(w.Sites) > 5000 || len(w.Stops) > 5000 || len(w.Places) > 5000 {
 		return bad("it contains too many entries")
 	}
 	for _, i := range w.Images {
@@ -174,6 +187,11 @@ func (w *World) Validate() error {
 		}
 		if !ok {
 			return bad("the site %q is not valid", s.ID)
+		}
+	}
+	for _, p := range w.Places {
+		if !placeKind.MatchString(p.Kind) || word("", p.Name, 80, true) != nil || word("", p.Note, 200, false) != nil || !within(p.X, p.Y) {
+			return bad("the place %q is not valid", p.Name)
 		}
 	}
 	for _, s := range w.Stops {
@@ -296,5 +314,5 @@ func importWorld(e *core.RequestEvent) error {
 	if err != nil {
 		return routing.AsClientError(err)
 	}
-	return e.JSON(http.StatusCreated, map[string]any{"id": record.Id, "name": w.Name, "images": len(w.Images), "cargos": len(w.Cargos), "sites": len(w.Sites), "stops": len(w.Stops)})
+	return e.JSON(http.StatusCreated, map[string]any{"id": record.Id, "name": w.Name, "images": len(w.Images), "cargos": len(w.Cargos), "sites": len(w.Sites), "stops": len(w.Stops), "places": len(w.Places)})
 }
