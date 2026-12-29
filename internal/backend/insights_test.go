@@ -182,6 +182,51 @@ func TestAccountsOfVehicles(t *testing.T) {
 	e.Must(403, "PATCH", records("ledger")+"/"+func() string { x, _ := e.App.FindFirstRecordByData("ledger", "company", company); return x.Id }(), owner.Token, map[string]any{"amount": 1})
 }
 
+// The money may be gone a moment before the tank fills, and the trip is calculated in between.
+func TestLedgerCorrectsItself(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner := e.User("owner")
+	company := e.Company(owner, "Org", false)
+	pc := e.Pair(company, owner)
+	b := testutil.Batch("session-0001", 1, 1, 40, time.Now(), protocol.SourceNativeUDP)
+	for i := range b.Samples { // the vehicle stands at the pump
+		s := &b.Samples[i]
+		s.Position, s.SpeedKmh, s.FuelL, s.MoneyBalance = &protocol.Position{X: 5}, protocol.Ptr(0.0), protocol.Ptr(50.0), protocol.Ptr(int64(1000))
+		if i >= 15 {
+			s.MoneyBalance = protocol.Ptr(int64(400))
+		}
+		if i >= 22 {
+			s.FuelL = protocol.Ptr(90.0)
+		}
+	}
+	all := b.Samples
+	kinds := func() string {
+		t.Helper()
+		e.Jobs.Rollup(time.Now().UTC())
+		list, err := e.App.FindAllRecords("ledger", dbx.HashExp{"company": company})
+		if err != nil || e.Jobs.Stats().Failures != 0 {
+			t.Fatal(err, e.Jobs.Stats().LastError)
+		}
+		out := ""
+		for _, r := range list {
+			out += r.GetString("kind") + " " + r.GetString("amount") + " " + r.GetString("fuelL") + ";"
+		}
+		return out
+	}
+	b.Samples = all[:20]
+	e.Must(200, "POST", api+"/agents/telemetry", pc.Token, b)
+	if got := kinds(); got != "other 600 null;" {
+		t.Fatal(got)
+	}
+	rest := *b
+	rest.BatchID, rest.Samples = "batch-the-rest", all[20:]
+	e.Must(200, "POST", api+"/agents/telemetry", pc.Token, &rest)
+	if got := kinds(); got != "fuel 600 40;" {
+		t.Fatal(got)
+	}
+}
+
 func TestProblemPlaces(t *testing.T) {
 	t.Parallel()
 	e := testutil.New(t, nil)

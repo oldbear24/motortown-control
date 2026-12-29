@@ -73,6 +73,26 @@ func TestLapReportedLate(t *testing.T) {
 	}
 }
 
+// While the session goes on, a lap waits for the point after its finish.
+func TestLapWaitsForItsEnd(t *testing.T) {
+	pts := race(30, 30)
+	end := 0
+	for i := 1; end == 0; i++ {
+		if pts[i].Race.LastLapS != nil {
+			end = i
+		}
+	}
+	if got := Laps(pts[:end+1], true); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if got := Laps(pts[:end+2], true); len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	if got := Laps(pts[:end+1], false); len(got) != 1 {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestSpoiledLaps(t *testing.T) {
 	for name, spoil := range map[string]func(p []Point) []Point{
 		"hole":         func(p []Point) []Point { return append(p[:10:10], p[17:]...) },

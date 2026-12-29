@@ -40,7 +40,9 @@ func saveLedger(tx core.App, session *core.Record, list []drive.Entry, first int
 		return err
 	}
 	company := session.GetString("company")
+	found := map[key]bool{}
 	for _, x := range list {
+		found[key{x.Kind, x.Seq}] = true
 		r := known[key{x.Kind, x.Seq}]
 		if r != nil && !r.GetBool("open") {
 			continue
@@ -55,10 +57,16 @@ func saveLedger(tx core.App, session *core.Record, list []drive.Entry, first int
 			return err
 		}
 	}
-	for k, r := range known { // a trip started before the vehicle was fast enough
-		if r.GetBool("open") && k.seq < first {
+	for k, r := range known {
+		switch {
+		case !r.GetBool("open"):
+		case k.seq < first: // a trip started before the vehicle was fast enough
 			r.Set("open", false)
 			if err := tx.Save(r); err != nil {
+				return err
+			}
+		case !found[k]: // what the money was for became clear only later
+			if err := tx.Delete(r); err != nil {
 				return err
 			}
 		}

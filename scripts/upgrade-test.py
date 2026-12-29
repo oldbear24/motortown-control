@@ -82,10 +82,10 @@ def main(old, new):
         roads = wait("driven roads", lambda: call("GET", f"/api/fleet/v1/map/driven?company={company}", token)["lines"])
         after = trips(token)
         assert len(after) == 1 and after[0]["id"] == before["id"] and after[0]["distanceM"] == before["distanceM"] and after[0]["earnings"] == 700, after
-        # Drives from before the update teach the new version how long a way takes.
-        pair = {"company": company, "pairs": [[200, 5, 2200, 5]]}
-        known = wait("travel time", lambda: next((d["seconds"] for d in call("POST", "/api/fleet/v1/routes/distances", token, pair)["distances"] if d.get("seconds")), None), 90)
-        assert 90 < known < 110, known
+        if [int(n) for n in new.split("-")[0].split(".")] >= [0, 6, 0]:  # drives from before the update teach how long a way takes
+            pair = {"company": company, "pairs": [[200, 5, 2200, 5]]}
+            known = wait("travel time", lambda: next((d["seconds"] for d in call("POST", "/api/fleet/v1/routes/distances", token, pair)["distances"] if d.get("seconds")), None), 90)
+            assert 90 < known < 110, known
         if details:  # the new version finds tyre wear in the samples of the old one
             trip = wait("condition", lambda: next((x for x in trips(token) if x.get("condition")), None))
             assert trip["condition"]["wheels"][0]["end"] == 0.25, trip

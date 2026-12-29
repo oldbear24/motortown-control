@@ -279,10 +279,8 @@ func Learn(app core.App) (int, error) {
 		for i, r := range rows {
 			points[i] = drive.TrackPoint{At: r.CapturedAt.Time(), Metrics: json.RawMessage(r.Metrics)}
 			var stored *drive.StoredPosition
-			if err := json.Unmarshal([]byte(r.Position), &stored); err != nil {
-				return 0, err
-			}
-			if stored != nil {
+			// A damaged point is a hole. An error here would stop learning for everybody.
+			if json.Unmarshal([]byte(r.Position), &stored) == nil && stored != nil {
 				points[i].Position, points[i].Via = &stored.Position, stored.Via
 			}
 		}

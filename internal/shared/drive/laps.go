@@ -144,6 +144,9 @@ func Laps(pts []Point, sessionOpen bool) []Lap {
 		if a == nil || b == nil || b.LastLapS == nil || a.Kind != b.Kind || (a.LastLapS != nil && *a.LastLapS == *b.LastLapS) {
 			continue
 		}
+		if sessionOpen && i == len(pts)-1 {
+			continue // the next point tells exactly where the finish was
+		}
 		n, last := of(i), *b.LastLapS
 		// The number may arrive a moment before or after the timer starts again.
 		fits := func(n int) bool {

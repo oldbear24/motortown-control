@@ -37,7 +37,8 @@ test("the app works without an account", async () => {
   await open("Trips");
   await expect(page.getByRole("row", { name: /DEMO Semi Truck/ })).toContainText("Only on this PC");
   await open("Connection");
-  await page.getByLabel("Read directions and warnings aloud").check();
+  await page.getByLabel("Read directions and warnings aloud").click();
+  await expect(page.getByLabel("Read directions and warnings aloud")).toBeChecked();
   await app.says("Voice directions are on.");
   await open("Driving");
   await page.getByRole("button", { name: "Large gauges" }).click();
