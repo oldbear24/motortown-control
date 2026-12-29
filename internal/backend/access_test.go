@@ -46,6 +46,7 @@ func populate(e *testutil.Env, owner testutil.User, name string) fixtureData {
 		"status": "draft", "stops": []any{map[string]any{"x": 1, "y": 2, "label": "A"}, map[string]any{"x": 3, "y": 4, "label": "B"}}}).JSON["id"].(string)
 	e.Must(201, "POST", api+"/invitations", owner.Token, map[string]any{"company": f.company, "role": "viewer", "maxUses": 1})
 	f.ids["worlds"] = e.Must(201, "POST", api+"/worlds/import?company="+f.company, owner.Token, worldFile(e.T, smallWorld("Island"))).JSON["id"].(string)
+	f.ids["challenges"] = e.Must(201, "POST", api+"/challenges", owner.Token, challenge(f.company, nil)).JSON["id"].(string)
 	f.agent = e.Pair(f.company, owner)
 	drive := testutil.Batch("session-0001", 1, 1, 60, time.Now(), protocol.SourceNativeUDP)
 	for i := range drive.Samples {
@@ -66,7 +67,7 @@ func populate(e *testutil.Env, owner testutil.User, name string) fixtureData {
 		e.T.Fatal(err)
 	}
 	e.Must(200, "POST", api+"/sessions/"+session.Id+"/vehicle", owner.Token, map[string]any{"vehicleId": f.ids["vehicles"], "remember": true})
-	for _, c := range []string{"memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops", "vehicle_links", "orders", "handlings"} {
+	for _, c := range []string{"memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops", "vehicle_links", "orders", "handlings", "challenge_runs"} {
 		r, err := e.App.FindFirstRecordByData(c, "company", f.company)
 		if err != nil {
 			e.T.Fatalf("no %s record: %v", c, err)
@@ -155,6 +156,12 @@ func TestNoCrossTenantAccess(t *testing.T) {
 		{"POST", "/orders", map[string]any{"company": mine.company, "orders": []any{order(nil)}}},
 		{"POST", "/orders/" + mine.ids["orders"] + "/take", nil},
 		{"DELETE", "/orders/" + mine.ids["orders"], nil},
+		{"GET", "/earnings?company=" + mine.company + span, nil},
+		{"POST", "/navigation", map[string]any{"company": mine.company, "from": map[string]any{"x": 0, "y": 0}, "nearest": "fuel"}},
+		{"POST", "/routes/distances", map[string]any{"company": mine.company, "pairs": []any{}}},
+		{"POST", "/challenges", challenge(mine.company, nil)},
+		{"GET", "/challenges/" + mine.ids["challenges"] + "/times", nil},
+		{"DELETE", "/challenges/" + mine.ids["challenges"], nil},
 		{"POST", "/routes/preview", map[string]any{"company": mine.company, "graph": "driven"}},
 		{"POST", "/worlds/import?company=" + mine.company, worldFile(t, smallWorld("Island"))},
 	} {
@@ -183,7 +190,7 @@ func TestSecretsAreNeverReadable(t *testing.T) {
 	e := testutil.New(t, nil)
 	owner := e.User("owner")
 	f := populate(e, owner, "Org")
-	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs", "driven_roads"} {
+	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs", "driven_roads", "push_subscriptions"} {
 		if r := e.Call("GET", records(c), owner.Token, nil); r.Status != 403 {
 			t.Errorf("%s is readable by an owner: %d", c, r.Status)
 		}
@@ -234,6 +241,9 @@ func TestRoles(t *testing.T) {
 		{"create job", "POST", api + "/orders", map[string]any{"company": f.company, "orders": []any{order(nil)}}, map[string]int{"owner": 201, "admin": 201, "dispatcher": 201, "viewer": 403}},
 		{"write job directly", "PATCH", records("orders") + "/" + f.ids["orders"], map[string]any{"status": "done"}, map[string]int{"owner": 403, "viewer": 403}},
 		{"write handling directly", "PATCH", records("handlings") + "/" + f.ids["handlings"], map[string]any{"kg": 1}, map[string]int{"owner": 403, "viewer": 403}},
+		{"create challenge", "POST", api + "/challenges", challenge(f.company, nil), map[string]int{"owner": 201, "admin": 201, "dispatcher": 201, "viewer": 201}},
+		{"write time directly", "POST", records("challenge_runs"), map[string]any{"company": f.company, "challenge": f.ids["challenges"], "seconds": 1}, map[string]int{"owner": 403, "viewer": 403}},
+		{"delete challenge of others", "DELETE", api + "/challenges/" + f.ids["challenges"], nil, map[string]int{"viewer": 403}},
 		{"import world", "POST", api + "/worlds/import?company=" + f.company, worldFile(t, smallWorld("New")), map[string]int{"owner": 201, "admin": 201, "dispatcher": 403, "viewer": 403}},
 		{"read world", "GET", records("worlds") + "/" + f.ids["worlds"], nil, map[string]int{"owner": 200, "admin": 200, "dispatcher": 200, "viewer": 200}},
 		{"change world directly", "PATCH", records("worlds") + "/" + f.ids["worlds"], map[string]any{"name": "x"}, map[string]int{"owner": 403, "viewer": 403}},
@@ -327,7 +337,7 @@ func TestRealtimeIsolationAndSharedMap(t *testing.T) {
 	e.Company(outsider, "Other", false)
 	e.Join(company, owner, friend, "viewer")
 	agent := e.Pair(company, friend)
-	topics := []string{"live_vehicle_states/*", "agents/*", "trips/*", "memberships/*"}
+	topics := []string{"live_vehicle_states/*", "agents/*", "trips/*", "memberships/*", "challenges/*", "challenge_runs/*"}
 	ownerEvents := subscribe(t, e, owner.Token, topics...)
 	outsiderEvents, guestEvents := subscribe(t, e, outsider.Token, topics...), subscribe(t, e, "", topics...)
 	agentEvents := subscribe(t, e, agent.Token, topics...)

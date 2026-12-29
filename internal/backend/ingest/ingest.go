@@ -15,6 +15,7 @@ import (
 
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
+	"github.com/oldbear24/motortown-control/internal/backend/push"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 	"github.com/oldbear24/motortown-control/internal/shared/warn"
 )
@@ -24,17 +25,20 @@ const (
 	minClockOffset = 2 * time.Second
 	futureLimit    = 30 * time.Second
 	movingKmh      = 2.0
+	liveNow        = 2 * time.Minute  // older drives come from the storage of the app
+	driveAgain     = 45 * time.Minute // a shorter break is the same evening
 )
 
 // Service holds the feature's dependencies.
 type Service struct {
 	cfg    kit.Config
 	agents *pairing.Service
+	push   *push.Service
 }
 
 // Register installs the routes.
-func Register(se *core.ServeEvent, cfg kit.Config, agents *pairing.Service) *Service {
-	s := &Service{cfg: cfg, agents: agents}
+func Register(se *core.ServeEvent, cfg kit.Config, agents *pairing.Service, notify *push.Service) *Service {
+	s := &Service{cfg: cfg, agents: agents, push: notify}
 	se.Router.Group(kit.Prefix).POST("/agents/telemetry", kit.Handle(s.telemetry)).BindFunc(kit.NoActivityLog())
 	return s
 }
@@ -76,6 +80,7 @@ func (s *Service) Ingest(app core.App, a *pairing.Agent, b *protocol.Batch, now 
 	withhold := !a.Membership.GetBool("shareLocation")
 	ack := &protocol.BatchAck{BatchID: b.BatchID, ServerTime: now, PositionWithheld: withhold}
 
+	started := false
 	err := app.RunInTransaction(func(tx core.App) error {
 		session, err := tx.FindFirstRecordByFilter("sessions", "agent = {:a} && agentSessionId = {:s}",
 			dbx.Params{"a": a.Record.Id, "s": b.AgentSessionID})
@@ -101,6 +106,7 @@ func (s *Service) Ingest(app core.App, a *pairing.Agent, b *protocol.Batch, now 
 			return nil // nothing usable; the acknowledgement tells the agent not to retry
 		}
 		if session == nil {
+			started = now.Sub(rows[len(rows)-1].at) < liveNow && !drove(tx, a, now)
 			if session, err = s.startSession(tx, a, b, rows, offset); err != nil {
 				return err
 			}
@@ -123,7 +129,31 @@ func (s *Service) Ingest(app core.App, a *pairing.Agent, b *protocol.Batch, now 
 	if err != nil {
 		return nil, err
 	}
+	if started {
+		s.greet(app, a, b.Samples[0].VehicleRef)
+	}
 	return ack, nil
+}
+
+// drove reports whether the driver was already driving a short time ago.
+func drove(tx core.App, a *pairing.Agent, now time.Time) bool {
+	_, err := tx.FindFirstRecordByFilter("sessions", "company = {:c} && driver = {:u} && lastCapturedAt >= {:t}",
+		dbx.Params{"c": a.Company.Id, "u": a.Record.GetString("registeredBy"), "t": dateTime(now.Add(-driveAgain))})
+	return err == nil
+}
+
+// greet tells the other members that somebody starts to drive.
+func (s *Service) greet(app core.App, a *pairing.Agent, ref *protocol.VehicleRef) {
+	driver := a.Record.GetString("registeredBy")
+	u, err := app.FindRecordById("users", driver)
+	if err != nil {
+		return
+	}
+	m := push.Message{Kind: push.Friends, Title: u.GetString("name") + " started driving", Path: "/map", Tag: "driving-" + driver}
+	if ref != nil {
+		m.Body = ref.Name
+	}
+	s.push.Members(a.Company.Id, driver, m)
 }
 
 // accept validates the samples and orders them by sequence. The Windows app also works

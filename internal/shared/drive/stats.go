@@ -29,6 +29,9 @@ type Stats struct {
 	TonneKm    *float64 `json:"tonneKm"`
 	ZeroTo100S *float64 `json:"zeroTo100S"`
 	Brake100M  *float64 `json:"brake100M"`
+	// Earned and Spent add up the steps of the balance. The game does not say what for.
+	Earned *int64 `json:"earned"`
+	Spent  *int64 `json:"spent"`
 }
 
 // StatsOf calculates the values of one trip.
@@ -43,6 +46,13 @@ func StatsOf(pts []Point) *Stats {
 	turns, turnsKnown, tonneKm, cargoKnown := 0, false, 0.0, false
 	for i := 1; i < len(pts); i++ {
 		a, b := &pts[i-1], &pts[i]
+		if a.Money != nil && b.Money != nil {
+			if s.Earned == nil {
+				s.Earned, s.Spent = new(int64), new(int64)
+			}
+			*s.Earned += max(0, *b.Money-*a.Money)
+			*s.Spent += max(0, *a.Money-*b.Money)
+		}
 		dt := b.At.Sub(a.At).Seconds()
 		if dt <= 0 || dt > gapNotice.Seconds() || a.Paused || b.Paused || a.SpeedKmh == nil || b.SpeedKmh == nil {
 			standing, above100, rolling = time.Time{}, time.Time{}, false

@@ -34,6 +34,7 @@ func Register(se *core.ServeEvent) {
 	g.GET("/trips/export", kit.Handle(exportCSV))
 	g.GET("/analytics/summary", kit.Handle(summary))
 	g.GET("/ranking", kit.Handle(ranking))
+	g.GET("/earnings", kit.Handle(earnings))
 	g.GET("/live/history", kit.Handle(history)).Bind(apis.Gzip())
 	g.POST("/sessions/{id}/vehicle", kit.Handle(linkVehicle))
 	registerRoads(se)

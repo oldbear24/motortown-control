@@ -13,6 +13,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
+	"github.com/oldbear24/motortown-control/internal/backend/pairing"
 )
 
 const (
@@ -26,12 +27,12 @@ const (
 var actions = []string{"", "stop", "load", "unload", "refuel", "waypoint"}
 
 // Register installs the routes.
-func Register(se *core.ServeEvent) {
+func Register(se *core.ServeEvent, agents *pairing.Service) {
 	limit := kit.NewLimiter(200*time.Millisecond, 30)
+	registerNavigation(se, agents, kit.NewLimiter(200*time.Millisecond, 60))
 	g := se.Router.Group(kit.Prefix)
 	g.POST("/routes/preview", kit.Handle(func(e *core.RequestEvent) error { return preview(e, limit) }))
 	g.POST("/routes/save", kit.Handle(saveRoute))
-	g.POST("/routes/distances", kit.Handle(distances))
 	g.POST("/route-graphs", kit.Handle(uploadGraph))
 	g.GET("/route-graphs/{id}/geometry", kit.Handle(geometry))
 }
@@ -158,23 +159,23 @@ func preview(e *core.RequestEvent, limit *kit.Limiter) error {
 	return e.JSON(http.StatusOK, Build(in.Stops, in.Loop, graph, in.Objective == "time", snap, fallback, in.Assumptions))
 }
 
-const cacheKey = "motortown.graph"
-
 type cachedGraph struct {
 	id    string
 	graph *Graph
 }
 
-// loadGraph keeps the most recently used graph in memory. Graph records are immutable.
+// loadGraph keeps the last used graph of every organization in memory, because navigation
+// needs it every few seconds. Graph records are immutable.
 func loadGraph(app core.App, r *core.Record) (*Graph, error) {
-	if c, ok := app.Store().Get(cacheKey).(cachedGraph); ok && c.id == r.Id {
+	key := "motortown.graph." + r.GetString("company")
+	if c, ok := app.Store().Get(key).(cachedGraph); ok && c.id == r.Id {
 		return c.graph, nil
 	}
 	g, err := ParseGraph([]byte(r.GetString("graph")))
 	if err != nil {
 		return nil, err
 	}
-	app.Store().Set(cacheKey, cachedGraph{r.Id, g})
+	app.Store().Set(key, cachedGraph{r.Id, g})
 	return g, nil
 }
 

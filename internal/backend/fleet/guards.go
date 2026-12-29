@@ -23,6 +23,7 @@ var memberFields = map[string][]string{
 	"routes":        {"updatedBy"},
 	"vehicle_links": {"user"},
 	"orders":        {"assignee", "createdBy"},
+	"challenges":    {"createdBy"},
 }
 
 // Register installs the guards.

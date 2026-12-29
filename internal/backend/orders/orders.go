@@ -5,6 +5,7 @@ package orders
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"net/http"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
+	"github.com/oldbear24/motortown-control/internal/backend/push"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
 
@@ -47,9 +49,9 @@ func (p *Place) valid() bool {
 }
 
 // Register installs the routes.
-func Register(se *core.ServeEvent, agents *pairing.Service) {
+func Register(se *core.ServeEvent, agents *pairing.Service, notify *push.Service) {
 	g := se.Router.Group(kit.Prefix)
-	g.POST("/orders", kit.Handle(create))
+	g.POST("/orders", kit.Handle(func(e *core.RequestEvent) error { return create(e, notify) }))
 	g.POST("/orders/{id}/{action}", kit.Handle(act))
 	g.DELETE("/orders/{id}", kit.Handle(remove))
 	g.GET("/agents/orders", kit.Handle(func(e *core.RequestEvent) error {
@@ -68,7 +70,7 @@ func Register(se *core.ServeEvent, agents *pairing.Service) {
 	}))
 }
 
-func create(e *core.RequestEvent) error {
+func create(e *core.RequestEvent, notify *push.Service) error {
 	var in struct {
 		Company string `json:"company"`
 		Orders  []struct {
@@ -131,6 +133,12 @@ func create(e *core.RequestEvent) error {
 	if err != nil {
 		return err
 	}
+	m := push.Message{Kind: push.Jobs, Title: "New job", Path: "/jobs", Tag: "jobs",
+		Body: fmt.Sprintf("%s, %s to %s", in.Orders[0].CargoName, in.Orders[0].From.Name, in.Orders[0].To.Name)}
+	if n := len(ids); n > 1 {
+		m.Title, m.Body = fmt.Sprintf("%d new jobs", n), m.Body+", and more"
+	}
+	notify.Members(in.Company, user.Id, m)
 	return e.JSON(http.StatusCreated, map[string]any{"ids": ids})
 }
 
@@ -185,7 +193,7 @@ func change(e *core.RequestEvent, company, user string, member *core.Record) err
 			if r.GetString("status") != Done {
 				return stale
 			}
-			r.Load(map[string]any{"status": Open, "assignee": "", "takenAt": "", "loadedAt": "", "doneAt": "", "deliveredKg": 0, "deliveries": 0, "automatic": false})
+			r.Load(map[string]any{"status": Open, "assignee": "", "takenAt": "", "loadedAt": "", "doneAt": "", "earned": nil, "deliveredKg": 0, "deliveries": 0, "automatic": false})
 		}
 		return tx.Save(r)
 	})
@@ -220,7 +228,7 @@ func agentList(e *core.RequestEvent, a *pairing.Agent) error {
 	out := make([]map[string]any, len(list))
 	for i, r := range list {
 		out[i] = map[string]any{"mine": r.GetString("status") == Taken}
-		for _, f := range []string{"id", "status", "cargoName", "amount", "targetKg", "fromName", "fromX", "fromY", "toName", "toX", "toY", "chain", "note", "loadedAt", "deliveredKg", "deliveries"} {
+		for _, f := range []string{"id", "status", "cargoName", "amount", "targetKg", "fromName", "fromX", "fromY", "toName", "toX", "toY", "chain", "note", "loadedAt", "deliveredKg", "deliveries", "earned"} {
 			out[i][f] = r.Get(f)
 		}
 	}
@@ -317,6 +325,15 @@ func Apply(tx core.App, h *core.Record) (*core.Record, error) {
 		var target *float64
 		_ = o.UnmarshalJSONField("targetKg", &target)
 		complete := target == nil || delivered >= *target*enough
+		var paid, earned *float64
+		_ = h.UnmarshalJSONField("paid", &paid)
+		_ = o.UnmarshalJSONField("earned", &earned)
+		if paid != nil {
+			if earned != nil {
+				*paid += *earned
+			}
+			o.Set("earned", paid)
+		}
 		if complete {
 			o.Load(map[string]any{"status": Done, "doneAt": at, "automatic": true})
 		}

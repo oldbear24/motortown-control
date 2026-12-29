@@ -12,8 +12,10 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 
+	"github.com/oldbear24/motortown-control/internal/backend/challenges"
 	"github.com/oldbear24/motortown-control/internal/backend/integrations"
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
+	"github.com/oldbear24/motortown-control/internal/backend/push"
 	"github.com/oldbear24/motortown-control/internal/backend/trips"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 	"github.com/oldbear24/motortown-control/internal/shared/warn"
@@ -47,6 +49,8 @@ type Runner struct {
 	cfg     kit.Config
 	trips   *trips.Processor
 	discord *integrations.Discord
+	// Push sends notifications to phones.
+	Push *push.Service
 
 	mu    sync.Mutex
 	stats Stats
@@ -56,8 +60,8 @@ type Runner struct {
 }
 
 // New creates a runner.
-func New(app core.App, cfg kit.Config, discord *integrations.Discord) *Runner {
-	return &Runner{app: app, cfg: cfg, trips: trips.NewProcessor(app), discord: discord}
+func New(app core.App, cfg kit.Config, discord *integrations.Discord, notify *push.Service) *Runner {
+	return &Runner{app: app, cfg: cfg, trips: trips.NewProcessor(app), discord: discord, Push: notify}
 }
 
 // Stats returns a copy of the counters.
@@ -104,6 +108,7 @@ func (r *Runner) Start() {
 		r.report("alerts", r.Alerts(ctx, time.Now().UTC()))
 	})
 	loop(weeklyInterval, func(ctx context.Context) { r.report("weekly summary", r.Weekly(ctx, time.Now().UTC())) })
+	r.Push.Start(ctx)
 	loop(purgeInterval, func(context.Context) { r.report("purge", r.Purge(time.Now().UTC())) })
 }
 
@@ -112,6 +117,7 @@ func (r *Runner) Stop() {
 	if r.cancel != nil {
 		r.cancel()
 		r.wg.Wait()
+		r.Push.Wait()
 		r.cancel = nil
 	}
 }
@@ -125,6 +131,9 @@ func (r *Runner) Rollup(now time.Time) {
 	r.report("trips", err)
 	for _, o := range r.trips.Completed {
 		r.report("jobs", r.completed(o))
+	}
+	for _, x := range r.trips.Records {
+		r.report("challenges", r.beaten(x))
 	}
 	r.record(func(s *Stats) { s.LastRollup, s.LastRollupTook = now, time.Since(start) })
 }
@@ -143,6 +152,29 @@ func (r *Runner) completed(o *core.Record) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	return r.discord.Send(ctx, r.app, company, integrations.Plain(message))
+}
+
+// beaten tells the previous holder of a best time, and Discord, about a new one.
+func (r *Runner) beaten(x challenges.Record) error {
+	if x.Previous == "" || x.Previous == x.Driver {
+		return nil // the first time, or an own one, is no news for others
+	}
+	name := r.name(x.Driver)
+	if _, err := kit.Membership(r.app, x.Company, x.Previous); err == nil {
+		message := fmt.Sprintf("%s beat your time on %s: %s instead of %s.", name, x.Name, clock(x.Seconds), clock(x.PreviousSeconds))
+		if err := r.store(x.Company, x.Previous, "record_beaten", "challenge:"+x.Challenge, "info", message, "challenges", x.Challenge); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return r.discord.Send(ctx, r.app, x.Company, integrations.Plain(fmt.Sprintf("New best time on %s: %s in %s.", x.Name, name, clock(x.Seconds))))
+}
+
+// clock writes seconds as minutes and seconds.
+func clock(s float64) string {
+	t := time.Duration(s*100+0.5) * 10 * time.Millisecond
+	return fmt.Sprintf("%d:%02d.%02d", int(t.Minutes()), int(t.Seconds())%60, t.Milliseconds()/10%100)
 }
 
 // Weekly posts the summary of the last week to Discord, on Monday morning in the time zone
@@ -193,7 +225,7 @@ func (r *Runner) name(user string) string {
 	return "A driver"
 }
 
-// store saves a notification.
+// store saves a notification. It also goes to the phone of the recipient, see backend.go.
 func (r *Runner) store(company, recipient, kind, key, severity, message, sourceType, sourceID string) error {
 	c, err := r.app.FindCachedCollectionByNameOrId("notifications")
 	if err != nil {

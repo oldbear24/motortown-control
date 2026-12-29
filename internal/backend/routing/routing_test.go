@@ -3,6 +3,7 @@ package routing
 import (
 	"errors"
 	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -272,5 +273,60 @@ func TestLargeNetworkIsFast(t *testing.T) {
 	t.Logf("%d pieces: built in %s, way found in %s", len(lines), built, time.Since(start))
 	if built > 5*time.Second || time.Since(start) > 3*time.Second {
 		t.Fatal("too slow")
+	}
+}
+
+// A town with a crossing at (100, 0): from there a road goes east, north and south.
+func crossing(t *testing.T) *Graph {
+	t.Helper()
+	g, err := ParseGraph([]byte(`{"nodes":[{"id":"w"},{"id":"bend","x":60,"y":10},{"id":"x","x":100},{"id":"e","x":300},{"id":"n","x":100,"y":-200},{"id":"s","x":100,"y":200},{"id":"far","x":5000,"y":200}],
+		"edges":[{"from":"w","to":"bend","twoWay":true},{"from":"bend","to":"x","twoWay":true},{"from":"x","to":"e","twoWay":true},{"from":"x","to":"n","twoWay":true},{"from":"x","to":"s","twoWay":true},{"from":"s","to":"far","twoWay":true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g
+}
+
+func TestNavigation(t *testing.T) {
+	g := crossing(t)
+	from := Stop{X: 0, Y: 0}
+	for _, c := range []struct {
+		name string
+		to   Stop
+		want []string
+	}{
+		{"north is up, so it is on the left", Stop{X: 100, Y: -200}, []string{"left"}},
+		{"south", Stop{X: 100, Y: 200}, []string{"right"}},
+		{"straight on, over a bend", Stop{X: 300, Y: 0}, nil},
+	} {
+		w := lead([]*Graph{g}, from, c.to)
+		var got []string
+		for _, turn := range w.Turns {
+			got = append(got, turn.To)
+			if math.Abs(turn.AtM-102) > 2 || turn.X != 100 {
+				t.Errorf("%s: %+v", c.name, turn)
+			}
+		}
+		if !w.Road || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v %v", c.name, w.Road, got)
+		}
+	}
+	if w := lead([]*Graph{g}, from, Stop{X: 0, Y: 9000, Label: "Nowhere"}); w.Road || w.LengthM != 9000 || len(w.Path) != 2 || w.Name != "Nowhere" {
+		t.Errorf("%+v", w)
+	}
+	if w := lead(nil, from, Stop{X: 3, Y: 4}); w.Road || w.LengthM != 5 {
+		t.Errorf("%+v", w)
+	}
+
+	// The place across the field is closer, but the way to it is much longer.
+	g2, err := ParseGraph([]byte(`{"nodes":[{"id":"a"},{"id":"b","x":900},{"id":"c","x":900,"y":300},{"id":"d","x":0,"y":300}],"edges":[{"from":"a","to":"b","twoWay":true},{"from":"b","to":"c","twoWay":true},{"from":"c","to":"d","twoWay":true}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := nearest([]*Graph{g2}, from, []Stop{{X: 0, Y: 300, Label: "Across"}, {X: 700, Y: 0, Label: "Along"}, {X: 90_000, Label: "Far"}}); w == nil || w.Name != "Along" || !w.Road {
+		t.Errorf("%+v", w)
+	}
+	if nearest([]*Graph{g2}, from, nil) != nil {
+		t.Error("a place was invented")
 	}
 }

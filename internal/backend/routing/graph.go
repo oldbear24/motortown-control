@@ -52,6 +52,7 @@ type Graph struct {
 	Nodes    []Node
 	links    [][]link
 	segments [][2]int // every connected pair of nodes once
+	degree   []int    // number of roads at a node
 	Edges    int
 	Timed    bool    // every edge has a speed
 	maxMs    float64 // fastest edge, for the time heuristic
@@ -121,9 +122,19 @@ func ParseGraph(raw []byte) (*Graph, error) {
 			}
 		}
 	}
+	g.count()
 	sum := sha256.Sum256(raw)
 	g.Checksum = hex.EncodeToString(sum[:])
 	return g, nil
+}
+
+// count finds out where roads meet.
+func (g *Graph) count() {
+	g.degree = make([]int, len(g.Nodes))
+	for _, s := range g.segments {
+		g.degree[s[0]]++
+		g.degree[s[1]]++
+	}
 }
 
 // Lines returns every road segment once as [x1, y1, x2, y2], for drawing.
@@ -224,6 +235,7 @@ type Path struct {
 	Coordinates [][2]float64
 	LengthM     float64
 	Seconds     *float64 // nil when the graph has no speeds
+	nodes       []int    // between the first and the last coordinate
 }
 
 // ShortestPath runs A* between two points on the network. byTime minimizes travel time
@@ -307,9 +319,10 @@ func (g *Graph) ShortestPath(from, to Snap, byTime bool) (*Path, error) {
 		return nil, ErrDisconnected
 	}
 	for n := last; n >= 0; n = states[n].prev {
-		best.Coordinates = append(best.Coordinates, [2]float64{g.Nodes[n].X, g.Nodes[n].Y})
+		best.Coordinates, best.nodes = append(best.Coordinates, [2]float64{g.Nodes[n].X, g.Nodes[n].Y}), append(best.nodes, n)
 	}
 	slices.Reverse(best.Coordinates)
+	slices.Reverse(best.nodes)
 	best.Coordinates = append(append([][2]float64{{from.X, from.Y}}, best.Coordinates...), [2]float64{to.X, to.Y})
 	if g.Timed {
 		best.Seconds = &bestSeconds

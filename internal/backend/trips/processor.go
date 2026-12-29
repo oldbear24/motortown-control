@@ -10,6 +10,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 
+	"github.com/oldbear24/motortown-control/internal/backend/challenges"
 	"github.com/oldbear24/motortown-control/internal/shared/drive"
 )
 
@@ -25,6 +26,8 @@ type Processor struct {
 	previous map[string]*drive.Point
 	// Completed are jobs that were finished since the last call of ProcessDirty.
 	Completed []*core.Record
+	// Records are new best times of challenges since then.
+	Records []challenges.Record
 }
 
 // NewProcessor creates a processor.
@@ -34,7 +37,7 @@ func NewProcessor(app core.App) *Processor {
 
 // ProcessDirty handles all sessions with new data and returns their number.
 func (p *Processor) ProcessDirty() (int, error) {
-	p.Completed = nil
+	p.Completed, p.Records = nil, nil
 	sessions, err := p.app.FindRecordsByFilter("sessions", "dirty = true", "lastReceivedAt", 200, 0)
 	if err != nil {
 		return 0, err
@@ -131,6 +134,7 @@ func (p *Processor) process(session *core.Record) error {
 	}
 
 	var completed []*core.Record
+	var records []challenges.Record
 	err = p.app.RunInTransaction(func(tx core.App) error {
 		if err := saveRoads(tx, session.GetString("company"), pieces); err != nil {
 			return err
@@ -167,6 +171,9 @@ func (p *Processor) process(session *core.Record) error {
 		if completed, err = saveHandlings(tx, current, handlings, first); err != nil {
 			return err
 		}
+		if records, err = challenges.Detect(tx, current, pts); err != nil {
+			return err
+		}
 		// Samples that arrived while calculating leave the session dirty.
 		_, err = tx.DB().Update("sessions", dbx.Params{"dirty": false, "rebuild": false},
 			dbx.HashExp{"id": session.Id, "sampleCount": session.GetInt("sampleCount"), "endedAt": session.GetString("endedAt")}).Execute()
@@ -176,6 +183,7 @@ func (p *Processor) process(session *core.Record) error {
 		return err
 	}
 	p.Completed = append(p.Completed, completed...)
+	p.Records = append(p.Records, records...)
 	if !open {
 		delete(p.roads, session.Id)
 		delete(p.previous, session.Id)

@@ -2,23 +2,19 @@ package routing
 
 import (
 	"math"
-	"net/http"
 	"time"
 
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
-
-	"github.com/oldbear24/motortown-control/internal/backend/kit"
 )
 
 // Driven is the name of the road network that members have driven.
 const Driven = "driven"
 
 const (
-	mergeM   = 6.0  // two lanes of one road
-	bridgeM  = 20.0 // an open end next to a road that was driven before
-	rebuild  = time.Minute
-	maxPairs = 100
+	mergeM  = 6.0  // two lanes of one road
+	bridgeM = 20.0 // an open end next to a road that was driven before
+	rebuild = time.Minute
 )
 
 type drivenGraph struct {
@@ -95,6 +91,7 @@ func Network(lines [][4]float64) *Graph {
 			connect(i, best)
 		}
 	}
+	g.count()
 	return g
 }
 
@@ -130,56 +127,4 @@ func loadDriven(app core.App, company string) (*Graph, error) {
 	g := Network(lines)
 	app.Store().Set(key, drivenGraph{now.N, now.Last, time.Now(), g})
 	return g, nil
-}
-
-// distances measures several transports at once: by imported roads, else by driven ones,
-// else in a straight line.
-func distances(e *core.RequestEvent) error {
-	var in struct {
-		Company string       `json:"company"`
-		Pairs   [][4]float64 `json:"pairs"` // x1, y1, x2, y2
-	}
-	if err := kit.Decode(e, bodyLimit, &in); err != nil {
-		return err
-	}
-	if _, _, err := kit.Require(e, in.Company); err != nil {
-		return err
-	}
-	if len(in.Pairs) > maxPairs {
-		return kit.BadRequest("At most 100 distances can be measured at once.")
-	}
-	var graphs []*Graph
-	if r, err := e.App.FindRecordsByFilter("route_graphs", "company = {:c}", "-created", 1, 0, dbx.Params{"c": in.Company}); err == nil && len(r) > 0 {
-		g, err := loadGraph(e.App, r[0])
-		if err != nil {
-			return err
-		}
-		graphs = append(graphs, g)
-	}
-	driven, err := loadDriven(e.App, in.Company)
-	if err != nil {
-		return err
-	}
-	if driven != nil {
-		graphs = append(graphs, driven)
-	}
-	type result struct {
-		M    float64 `json:"m"`
-		Road bool    `json:"road"`
-	}
-	out := make([]result, len(in.Pairs))
-	for i, p := range in.Pairs {
-		stops := []Stop{{X: p[0], Y: p[1]}, {X: p[2], Y: p[3]}}
-		if err := validateStops(stops); err != nil {
-			return err
-		}
-		out[i] = result{M: math.Hypot(p[2]-p[0], p[3]-p[1])}
-		for _, g := range graphs {
-			if l := buildLeg(stops, 0, 1, g, false, siteSnapM, Assumptions{}); l.Method == MethodRoad {
-				out[i] = result{M: *l.LengthM, Road: true}
-				break
-			}
-		}
-	}
-	return e.JSON(http.StatusOK, map[string]any{"distances": out})
 }

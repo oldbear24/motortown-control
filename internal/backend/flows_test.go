@@ -765,7 +765,7 @@ func TestCompanyDeletion(t *testing.T) {
 	f, keep := populate(e, owner, "Doomed"), populate(e, owner, "Kept")
 	e.Must(400, "POST", api+"/companies/"+f.company+"/delete", owner.Token, map[string]any{"confirmName": "doomed"})
 	e.Must(204, "POST", api+"/companies/"+f.company+"/delete", owner.Token, map[string]any{"confirmName": "Doomed"})
-	for _, c := range []string{"memberships", "agents", "vehicles", "sessions", "telemetry_samples", "trips", "trip_breadcrumbs", "routes", "route_stops", "worlds", "vehicle_links", "orders", "handlings",
+	for _, c := range []string{"memberships", "agents", "vehicles", "sessions", "telemetry_samples", "trips", "trip_breadcrumbs", "routes", "route_stops", "worlds", "vehicle_links", "orders", "handlings", "challenges", "challenge_runs",
 		"live_vehicle_states", "audit_events", "invitations", "pairing_codes", "map_datasets", "route_graphs", "driven_roads"} {
 		if n, _ := e.App.CountRecords(c, dbx.HashExp{"company": f.company}); n != 0 {
 			t.Errorf("%d %s left", n, c)
@@ -856,7 +856,7 @@ func TestUpgradeDrawsExistingDrives(t *testing.T) {
 	f := populate(e, owner, "Org")
 	e.Must(204, "PATCH", api+"/trips/"+f.ids["trips"], owner.Token, map[string]any{"earnings": 700})
 	migrations := core.NewMigrationsRunner(e.App, core.AppMigrations)
-	if _, err := migrations.Down(5); err != nil { // back to version 0.1.0
+	if _, err := migrations.Down(6); err != nil { // back to version 0.1.0
 		t.Fatal(err)
 	}
 	if _, err := e.App.FindCollectionByNameOrId("driven_roads"); err == nil {
@@ -882,7 +882,7 @@ func TestUpgradeKeepsVehicleLinks(t *testing.T) {
 	owner := e.User("owner")
 	f := populate(e, owner, "Org")
 	migrations := core.NewMigrationsRunner(e.App, core.AppMigrations)
-	if _, err := migrations.Down(1); err != nil {
+	if _, err := migrations.Down(2); err != nil { // back to version 0.3.0
 		t.Fatal(err)
 	}
 	v, err := e.App.FindRecordById("vehicles", f.ids["vehicles"])

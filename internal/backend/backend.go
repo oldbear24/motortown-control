@@ -16,6 +16,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/hook"
 
 	"github.com/oldbear24/motortown-control/internal/backend/auth"
+	"github.com/oldbear24/motortown-control/internal/backend/challenges"
 	"github.com/oldbear24/motortown-control/internal/backend/fleet"
 	"github.com/oldbear24/motortown-control/internal/backend/ingest"
 	"github.com/oldbear24/motortown-control/internal/backend/integrations"
@@ -24,6 +25,7 @@ import (
 	_ "github.com/oldbear24/motortown-control/internal/backend/migrations" // registers the schema
 	"github.com/oldbear24/motortown-control/internal/backend/orders"
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
+	"github.com/oldbear24/motortown-control/internal/backend/push"
 	"github.com/oldbear24/motortown-control/internal/backend/routing"
 	"github.com/oldbear24/motortown-control/internal/backend/trips"
 	"github.com/oldbear24/motortown-control/internal/backend/worlds"
@@ -36,7 +38,19 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 	trips.RegisterHooks(app)
 	auth.RegisterHooks(app, cfg)
 	discord := integrations.NewDiscord(cfg.EncryptionKey)
-	runner := jobs.New(app, cfg, discord)
+	notify := push.New(app, cfg)
+	runner := jobs.New(app, cfg, discord, notify)
+	app.OnRecordAfterCreateSuccess("notifications").BindFunc(func(e *core.RecordEvent) error {
+		m := push.Message{Kind: push.Warnings, Title: "Motor Town Fleet", Body: e.Record.GetString("message"), Path: "/", Tag: e.Record.GetString("dedupKey")}
+		switch e.Record.GetString("type") {
+		case "job_done":
+			m.Kind, m.Title, m.Path = push.Jobs, "Job done", "/jobs"
+		case "record_beaten":
+			m.Kind, m.Title, m.Path = push.Records, "Best time beaten", "/challenges"
+		}
+		notify.Send([]string{e.Record.GetString("recipient")}, m)
+		return e.Next()
+	})
 
 	app.OnServe().BindFunc(func(se *core.ServeEvent) error {
 		// PocketBase would open its admin setup page in a browser and print a setup link.
@@ -51,12 +65,14 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		se.Router.Bind(securityHeaders())
 		auth.Register(se, cfg, version)
 		agents := pairing.Register(se, cfg)
-		ingest.Register(se, cfg, agents)
+		ingest.Register(se, cfg, agents, notify)
 		trips.Register(se)
 		trips.RegisterTeam(se, agents)
-		routing.Register(se)
+		routing.Register(se, agents)
 		worlds.Register(se)
-		orders.Register(se, agents)
+		orders.Register(se, agents, notify)
+		challenges.Register(se)
+		notify.Register(se)
 		discord.Register(se)
 		g := se.Router.Group(kit.Prefix)
 		g.GET("/health", kit.Handle(health)).BindFunc(kit.NoActivityLog())

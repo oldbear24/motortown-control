@@ -1,8 +1,11 @@
 package trips
 
 import (
+	"errors"
+
 	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/oldbear24/motortown-control/internal/backend/orders"
 	"github.com/oldbear24/motortown-control/internal/shared/drive"
@@ -29,6 +32,21 @@ func (p *Processor) before(session *core.Record) *drive.Point {
 	return pt
 }
 
+// source remembers with a delivery where its cargo came from: from the last loading of the
+// driver.
+func source(tx core.App, r *core.Record) error {
+	if r.GetFloat("kg") >= 0 || !r.GetDateTime("loadedAt").IsZero() {
+		return nil
+	}
+	loads, err := tx.FindRecordsByFilter("handlings", "company = {:c} && driver = {:u} && kg > 0 && at < {:t}", "-at", 1, 0,
+		dbx.Params{"c": r.GetString("company"), "u": r.GetString("driver"), "t": r.GetDateTime("at").Time().Format(types.DefaultDateLayout)})
+	if err != nil || len(loads) == 0 {
+		return err
+	}
+	r.Load(map[string]any{"loadedAt": loads[0].GetDateTime("at"), "fromId": loads[0].GetString("siteId"), "fromName": loads[0].GetString("siteName")})
+	return nil
+}
+
 // saveHandlings stores loading and unloading and completes jobs with it.
 func saveHandlings(tx core.App, session *core.Record, list []drive.Handling, first int64) (done []*core.Record, err error) {
 	stored, err := tx.FindRecordsByFilter("handlings", "session = {:s}", "sequence", 0, 0, dbx.Params{"s": session.Id})
@@ -40,6 +58,11 @@ func saveHandlings(tx core.App, session *core.Record, list []drive.Handling, fir
 		known[int64(r.GetInt("sequence"))] = r
 	}
 	finish := func(r *core.Record) error {
+		if !r.GetBool("open") {
+			if err := source(tx, r); err != nil {
+				return err
+			}
+		}
 		if err := tx.Save(r); err != nil {
 			return err
 		}
@@ -59,6 +82,12 @@ func saveHandlings(tx core.App, session *core.Record, list []drive.Handling, fir
 	for _, h := range list {
 		r := known[h.Seq]
 		if r != nil && !r.GetBool("open") {
+			if h.Kg < 0 && h.Paid != nil && r.GetString("paid") == "null" { // from before version 0.5.0
+				r.Set("paid", h.Paid)
+				if err := errors.Join(source(tx, r), tx.Save(r)); err != nil {
+					return done, err
+				}
+			}
 			continue // final
 		}
 		if r == nil {
@@ -67,7 +96,7 @@ func saveHandlings(tx core.App, session *core.Record, list []drive.Handling, fir
 			r.Load(map[string]any{"company": session.GetString("company"), "session": session.Id, "driver": session.GetString("driver"), "sequence": h.Seq,
 				"at": h.At, "position": h.Pos, "siteId": id, "siteName": name})
 		}
-		r.Load(map[string]any{"kg": h.Kg, "open": h.Open, "vehicle": session.GetString("vehicle")})
+		r.Load(map[string]any{"kg": h.Kg, "open": h.Open, "paid": h.Paid, "vehicle": session.GetString("vehicle")})
 		if err := finish(r); err != nil {
 			return done, err
 		}
