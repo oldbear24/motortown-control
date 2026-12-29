@@ -2,7 +2,7 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
-## 0.6.0 – not released yet
+## 0.6.0 – 2026-12-29
 
 - **Spoken directions:** the app says the next turn on the way to your job, also while the game covers its window, and reads warnings aloud. On a phone, the
   second screen speaks. Off until you turn it on under **Connection** or with **Voice**.
