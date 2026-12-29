@@ -2,6 +2,14 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
+## 0.4.0 – not released yet
+
+- **The Windows app updates itself.** It takes new versions from the server it is connected to, or from GitHub without a connection. It installs them
+  only while you are not driving and the window is closed; with an open window it shows a button. Updates need the project's signature. You can turn
+  this off under **Connection**.
+
+This version has to be downloaded by hand once more. Later ones arrive by themselves after the server has been updated.
+
 ## 0.3.0 – 2026-12-29
 
 - **Every value of the game is recorded, kept and shown**, live and for any moment of a trip. New are for example ABS, traction control, slip,

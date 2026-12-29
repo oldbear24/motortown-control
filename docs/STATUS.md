@@ -19,6 +19,7 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 
 | Date | Change | Effect |
 |---|---|---|
+| 2026-12-29 | The app updates itself | Signed updates from the own server or GitHub ([ADR 0008](decisions/0008-automatic-updates.md)) |
 | 2026-12-28 | Users create organizations themselves and invite others; members see each other's information and location | Shared map moved into the core. Every member may pair their own agent ([ADR 0004](decisions/0004-organizations-and-location-sharing.md)) |
 | 2026-12-28 | Coolant temperature is displayed | Live gauge, trip chart, and the game's own overheating flag |
 | 2026-12-28 | Public GitHub repository, builds in GitHub Actions, simple Docker start | Single Compose file; the image includes the Windows agent |
@@ -67,7 +68,8 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |
-| Upgrade from 0.1.0 to 0.2.0 (published images) and from 0.2.0 to the current version, with data | In CI with every change of `main` |
+| Upgrade from 0.1.0 to 0.2.0 (published images) and from the last published version to the current one, with data | In CI with every change of `main` |
+| Automatic update: foreign signature, during a drive, hidden and open window, restart, no window opens by itself | Pass with real programs, without a window on the development PC (`scripts/update-test.ps1`), with the window in CI |
 | Sign-in with Discord | Pass against a simulated Discord. Not tried with a real Discord application |
 | Backup and restore | Pass as an automated test |
 | Load: 10 PCs, 20 dashboards | Pass for 40 s; numbers in [architecture.md](architecture.md) |

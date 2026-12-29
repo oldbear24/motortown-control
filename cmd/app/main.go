@@ -18,9 +18,10 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/config"
 	"github.com/oldbear24/motortown-control/internal/agent/diagnostics"
 	"github.com/oldbear24/motortown-control/internal/agent/runner"
+	"github.com/oldbear24/motortown-control/internal/agent/update"
 )
 
-var version = "0.2.0-dev" // set by the release build
+var version = "0.4.0-dev" // set by the release build
 
 //go:embed all:dist
 var dist embed.FS
@@ -32,6 +33,8 @@ type options struct {
 	port       int
 	engine     runner.Options
 	assets     fs.FS
+	updates    *updates
+	open       bool // development only: behave as if the window were open
 }
 
 func main() {
@@ -40,7 +43,22 @@ func main() {
 	flag.BoolVar(&o.demo, "demo", false, "simulate a drive instead of receiving the game's telemetry")
 	flag.BoolVar(&o.background, "background", false, "start in the notification area")
 	flag.IntVar(&o.port, "port", 0, "development only: port of the interface")
+	flag.BoolVar(&o.open, "window-open", false, "development only: nothing is updated by itself")
+	after := flag.Int("after", 0, "wait until this process has ended (used after an update)")
+	selfTest := flag.String(update.SelfTest, "", "only check that this program is the given version and can start")
 	flag.Parse()
+	if *selfTest != "" {
+		if *selfTest != version {
+			os.Exit(1)
+		}
+		if _, err := fs.Stat(dist, "dist/index.html"); err != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if *after > 0 {
+		waitFor(*after)
+	}
 	if err := start(&o, *vehicle); err != nil {
 		showError(err)
 		os.Exit(1)
@@ -69,5 +87,9 @@ func start(o *options, vehicle int) (err error) {
 		return fmt.Errorf("the interface is missing in this build")
 	}
 	o.engine = runner.Options{Dir: o.dir, Version: version, Demo: o.demo, DemoVariant: vehicle, Log: slog.New(slog.NewTextHandler(file, nil))}
-	return show(context.Background(), o)
+	err = show(context.Background(), o)
+	if o.updates != nil {
+		o.updates.finish()
+	}
+	return err
 }

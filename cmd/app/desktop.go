@@ -5,14 +5,18 @@ package main
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
+	"syscall"
 
 	"github.com/wailsapp/wails/v2"
 	wailsoptions "github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	syswindows "golang.org/x/sys/windows"
 
 	"github.com/oldbear24/motortown-control/internal/agent/diagnostics"
 	"github.com/oldbear24/motortown-control/internal/agent/runner"
@@ -44,6 +48,28 @@ func (w *window) open() {
 	})
 }
 
+// Windows keeps every callback for the life of the process, so there is only one.
+var (
+	seen          atomic.Bool
+	visibleWindow = sync.OnceValue(func() uintptr {
+		return syscall.NewCallback(func(h syswindows.HWND, _ uintptr) uintptr {
+			var pid uint32
+			if _, err := syswindows.GetWindowThreadProcessId(h, &pid); err == nil && pid == uint32(os.Getpid()) && syswindows.IsWindowVisible(h) {
+				seen.Store(true)
+				return 0 // enough
+			}
+			return 1
+		})
+	})
+)
+
+// windowVisible reports whether the window is on the screen or in the task bar.
+func windowVisible() bool {
+	seen.Store(false)
+	_ = syswindows.EnumWindows(visibleWindow(), nil) // reports an error when it is stopped early
+	return seen.Load()
+}
+
 func show(ctx context.Context, o *options) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -70,6 +96,13 @@ func show(ctx context.Context, o *options) error {
 	if !running {
 		handler = ui.New(engine, o.assets, tray.OpenBrowser)
 	}
+	if !running {
+		if o.updates, err = newUpdates(o, engine, windowVisible, func() { w.do(runtime.Quit) }); err != nil {
+			engine.Release()
+			return err
+		}
+		handler.Updates = o.updates
+	}
 	done := make(chan error, 1)
 	title := "Motor Town Fleet"
 	if o.demo {
@@ -92,6 +125,7 @@ func show(ctx context.Context, o *options) error {
 				return
 			}
 			go func() { done <- engine.Run(ctx) }()
+			go o.updates.run(ctx)
 			t := tray.Start(w.open, func() { w.do(runtime.Quit) })
 			iconMu.Lock()
 			icon = t

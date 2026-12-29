@@ -12,6 +12,7 @@ import { age, dateTime, distance, duration, num, withUnit } from "../lib/format"
 import { ageSeconds, defaultThresholds, describe, freshness } from "../lib/freshness";
 import type { Position, TrackPoint } from "../types";
 import { type AppState, type LiveSample, type LocalTrip, local, useAppState, useHistory, useLive, useMaps, useRoads, useTeam, useTrack, useTrips } from "./local";
+import { UpdateNotice, UpdateSettings } from "./Updates";
 
 const none: TrackPoint[] = [];
 
@@ -38,6 +39,7 @@ export function DesktopApp() {
         </div>
       </aside>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {state.data && <UpdateNotice s={state.data} />}
         {state.data?.status.demo && <p className="bg-marker px-4 pt-1.5 pb-1 text-center font-semibold text-[#17232d]">Demo: this drive is simulated.</p>}
         <main className="min-h-0 flex-1 overflow-y-auto">
           <Loaded query={state}>
@@ -367,6 +369,7 @@ function ConnectView({ s }: { s: AppState }) {
       <Section title="App">
         {s.settings.autostartAvailable && <Check label="Start with Windows" hint="The app waits in the notification area next to the clock." checked={s.settings.autostart} onChange={(on) => void act(() => local("POST", "/settings", { autostart: on }), on ? "The app starts with Windows" : "The app does not start with Windows")} />}
         <Check label="Send my money balance too" hint="Off by default. The balance is always visible to you on this PC." checked={s.settings.shareMoney} onChange={(on) => void act(() => local("POST", "/settings", { shareMoney: on }), "Saved. It applies after the next start.")} />
+        <UpdateSettings s={s} />
         <div className="w-56">
           <Select label="Appearance" value={theme} onChange={(e) => { const t = e.target.value as Theme; setTheme(t); applyTheme(t); }} options={[["system", "Automatic"], ["light", "Day"], ["dark", "Night"]]} />
         </div>

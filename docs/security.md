@@ -23,6 +23,7 @@
 | Invitation | 256 random bits in the URL fragment, which browsers do not send to servers; 7 days, limited uses, digest only |
 | Agent credential | 256 random bits, 90 days, renewed automatically; digest on the server, DPAPI on the PC |
 | Setup link | 100 random bits in the server's log, new at every start, valid until an administrator exists |
+| Update signing key | Ed25519; a secret of the GitHub repository that only the release workflow reads. The app contains the public key |
 | Discord login | Client secret in the environment and in PocketBase's database, and therefore in backups |
 | Discord webhook | AES-256-GCM with `APP_ENCRYPTION_KEY`, bound to its organization; without a key it cannot be saved |
 
@@ -43,6 +44,7 @@ use a long password. The server never opens a browser. Whoever can read the log 
 - Anybody with the invitation link can join until it is used up. Withdraw links that got into the wrong hands.
 - Driven roads do not say who drove there or when. A member's roads stay on the map when they leave; an administrator can clear them.
 - The app cannot tell the game's packets from those of another program on the same PC. A member can falsify their own data.
+- The app installs updates only with the project's signature ([ADR 0008](decisions/0008-automatic-updates.md)). The signing key is a secret of the repository.
 - Imported world files are checked strictly: sizes, image types, references and numbers. Their texts are shown as text only.
 - Organizations can add images to their map. The project does not check whether they are allowed to use them.
 - PocketBase 0.40 contains `disintegration/imaging`, which can crash on crafted TIFF files; no fix exists. TIFF uploads are

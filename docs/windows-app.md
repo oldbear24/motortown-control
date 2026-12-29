@@ -34,6 +34,16 @@ If you keep **Also send my earlier trips** selected, drives of the last 30 days 
 server, the app keeps recording and catches up later. The map of the organization is copied to your PC. **Disconnect** returns to recording on
 this PC only and removes that copy.
 
+## Updates
+
+The app keeps itself up to date. New versions come from the server you are connected to, otherwise from the project's page on GitHub. Only versions
+with the project's signature are accepted.
+
+An update never interrupts a drive: the app loads and installs it when the game has sent nothing for 2 minutes and the window is closed. While the
+window is open, you see **Restart and update** instead. Turn this off under **Connection → Update automatically**.
+
+If the folder of the program is write-protected, for example below `C:\Program Files`, move the program to another folder.
+
 ## Looking things up
 
 **Driving → All values from the game** lists everything the game sends. **Trips** shows charts for every subject, for example the wear and temperature of
@@ -52,7 +62,7 @@ each tyre, and with the slider everything at one moment. **Condition** follows t
 
 ## Privacy
 
-Everything is stored in `%LOCALAPPDATA%\MotorTownFleetAgent`. Without a connection, nothing leaves your PC. With one, the app sends
+Everything is stored in `%LOCALAPPDATA%\MotorTownFleetAgent`. Without a connection, none of it leaves your PC; the app only asks GitHub once a day whether there is a new version, which you can turn off. With one, the app sends
 one sample per second with the values listed in [telemetry-protocol.md](telemetry-protocol.md); your money balance is left out unless
 you turn it on. The access key is encrypted for your Windows user. The app does not read or change the game, its files or its memory.
 

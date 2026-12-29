@@ -15,7 +15,7 @@ COPY cmd/ cmd/
 COPY internal/ internal/
 COPY data/ data/
 COPY --from=web /cmd/app/dist cmd/app/dist
-ARG VERSION=0.3.0-dev
+ARG VERSION=0.4.0-dev
 ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /out/server ./cmd/server \
  && mkdir -p /out/pb_data /out/download \
@@ -23,6 +23,12 @@ RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags 
  && CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -tags desktop,production \
       -ldflags "-s -w -X main.version=$VERSION -H=windowsgui" -o /out/download/MotorTownFleet.exe ./cmd/app \
  && cd /out/download && sha256sum *.exe > SHA256SUMS
+# Apps update themselves from their server, but only with a signature of the project. An
+# image that somebody builds without the key offers no automatic updates.
+RUN --mount=type=secret,id=update_key,env=UPDATE_SIGNING_KEY \
+    if [ -n "$UPDATE_SIGNING_KEY" ]; then \
+      go run ./cmd/sign-update --version "$VERSION" --out /out/download/update.json /out/download/MotorTownFleet.exe; \
+    else echo "No signing key: this image offers no automatic updates."; fi
 
 # No shell and no package manager. The process runs as UID 65532.
 FROM gcr.io/distroless/static-debian12:nonroot

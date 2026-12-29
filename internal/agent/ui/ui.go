@@ -16,6 +16,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/runner"
 	"github.com/oldbear24/motortown-control/internal/agent/store"
 	"github.com/oldbear24/motortown-control/internal/agent/tray"
+	"github.com/oldbear24/motortown-control/internal/agent/update"
 )
 
 // Handler answers the requests of the window.
@@ -24,7 +25,22 @@ type Handler struct {
 	Assets fs.FS
 	// OpenURL shows an address in the user's browser.
 	OpenURL func(url string) error
+	// Updates is nil when this program does not update itself.
+	Updates Updates
 	mux     *http.ServeMux
+}
+
+// UpdateState is what the window shows about updates.
+type UpdateState struct {
+	update.State
+	Driving bool `json:"driving"` // a restart would interrupt a recording
+}
+
+// Updates looks for newer versions and installs them.
+type Updates interface {
+	UpdateState() UpdateState
+	CheckNow(ctx context.Context) error
+	Restart() error
 }
 
 const csp = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
@@ -64,6 +80,18 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 		return map[string]bool{"told": told}, err
 	})
 	post("/settings", h.settings)
+	post("/update/check", func(r *http.Request) (any, error) {
+		if h.Updates == nil {
+			return nil, errors.New("this program does not update itself")
+		}
+		return nil, h.Updates.CheckNow(r.Context())
+	})
+	post("/update/restart", func(*http.Request) (any, error) {
+		if h.Updates == nil {
+			return nil, errors.New("this program does not update itself")
+		}
+		return nil, h.Updates.Restart()
+	})
 	post("/website", func(*http.Request) (any, error) {
 		server := e.Config().ServerURL
 		if server == "" {
@@ -125,10 +153,15 @@ func (h *Handler) state(*http.Request) (any, error) {
 	waiting, problem := h.Engine.ConnectState()
 	autostart, _ := tray.Autostart()
 	_, port, _ := strings.Cut(cfg.ListenAddress, ":")
+	var updates UpdateState
+	if h.Updates != nil {
+		updates = h.Updates.UpdateState()
+	}
 	return map[string]any{
+		"update": updates,
 		"status": h.Engine.Status(), "connected": cfg.Connected(), "lastServer": cfg.LastServer,
 		"unsentTrips": h.Engine.Store.Unsent(), "waitingForBrowser": waiting, "connectProblem": Sentence(problem),
-		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autostart": autostart, "autostartAvailable": tray.Available},
+		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autoUpdate": cfg.AutoUpdate, "autostart": autostart, "autostartAvailable": tray.Available},
 	}, nil
 }
 
@@ -172,6 +205,7 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		Port       *string `json:"port"`
 		ShareMoney *bool   `json:"shareMoney"`
 		Autostart  *bool   `json:"autostart"`
+		AutoUpdate *bool   `json:"autoUpdate"`
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -185,6 +219,9 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		if in.Port != nil {
 			host, _, _ := strings.Cut(c.ListenAddress, ":")
 			c.ListenAddress = host + ":" + *in.Port
+		}
+		if in.AutoUpdate != nil {
+			c.AutoUpdate = *in.AutoUpdate
 		}
 		if in.ShareMoney != nil {
 			c.ShareMoney = *in.ShareMoney

@@ -76,13 +76,16 @@ jobs:
       - run: go test -count=1 ./internal/agent/... ./internal/shared/...
       - name: Build
         shell: pwsh
-        run: ./scripts/build-app.ps1 -Version "0.3.0-ci.${{ github.run_number }}"
+        run: ./scripts/build-app.ps1 -Version "0.4.0-ci.${{ github.run_number }}"
       - name: Whole path with the command line
         shell: pwsh
         run: ./scripts/smoke-test.ps1
       - name: Whole path with the app and its window
         shell: pwsh
         run: ./scripts/smoke-test.ps1 -App dist/MotorTownFleet.exe -Screenshot dist/window.png
+      - name: Automatic update of the app with its window
+        shell: pwsh
+        run: ./scripts/update-test.ps1 -Window
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -139,8 +142,8 @@ jobs:
       - run: bash scripts/docker-smoke.sh
       - name: Upgrade the published version with data to this one
         run: |
-          docker build --quiet --file deploy/Dockerfile --build-arg VERSION=0.3.0-ci --tag ghcr.io/oldbear24/motortown-control:0.3.0-ci .
-          python3 scripts/upgrade-test.py 0.2.0 0.3.0-ci
+          docker build --quiet --file deploy/Dockerfile --build-arg VERSION=0.4.0-ci --tag ghcr.io/oldbear24/motortown-control:0.4.0-ci .
+          python3 scripts/upgrade-test.py 0.3.0 0.4.0-ci
 
   readme:
     name: README quick start

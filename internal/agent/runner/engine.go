@@ -383,6 +383,16 @@ type Live struct {
 	AgeMs  int64            `json:"ageMs"`
 }
 
+// Idle returns how long the game has not sent anything.
+func (e *Engine) Idle() time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.packetAt.IsZero() {
+		return time.Since(e.status.StartedAt)
+	}
+	return time.Since(e.packetAt)
+}
+
 // Live returns the current values, or an empty value before the first packet.
 func (e *Engine) Live() Live {
 	e.mu.Lock()

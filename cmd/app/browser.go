@@ -34,6 +34,15 @@ func show(ctx context.Context, o *options) error {
 	}
 	host := listener.Addr().String()
 	h := ui.New(engine, o.assets, func(url string) error { fmt.Println("OPEN", url); return nil })
+	ctx, quit := context.WithCancel(ctx)
+	defer quit()
+	if o.updates, err = newUpdates(o, engine, func() bool { return o.open }, quit); err != nil {
+		listener.Close()
+		engine.Release()
+		return err
+	}
+	h.Updates = o.updates
+	go o.updates.run(ctx)
 	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host || (r.Method != http.MethodGet && r.Header.Get("X-Fleet-App") != "1") {
 			http.Error(w, "forbidden", http.StatusForbidden)

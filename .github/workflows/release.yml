@@ -13,7 +13,18 @@ permissions:
   contents: read
 
 jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          VERSION: ${{ inputs.version }}
+          SIGNING: ${{ secrets.UPDATE_SIGNING_KEY != '' }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Enter a version like 1.2.3"; exit 1; }
+          [ "$SIGNING" = true ] || { echo "::error::The secret UPDATE_SIGNING_KEY is missing. Without it, apps cannot update themselves."; exit 1; }
+
   agent:
+    needs: check
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -42,6 +53,7 @@ jobs:
           path: dist/
 
   image:
+    needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -68,6 +80,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           build-args: VERSION=${{ inputs.version }}
+          secrets: |
+            update_key=${{ secrets.UPDATE_SIGNING_KEY }}
           tags: |
             ghcr.io/${{ github.repository }}:${{ inputs.version }}
             ghcr.io/${{ github.repository }}:latest
@@ -85,10 +99,19 @@ jobs:
         with:
           name: agent
           path: dist
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Sign the update for apps without a server
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          VERSION: ${{ inputs.version }}
+        run: go run ./cmd/sign-update --version "$VERSION" --out dist/update.json dist/MotorTownFleet.exe
       - env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           (cd dist && sha256sum --check SHA256SUMS)
           gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes \
-            dist/MotorTownFleet.exe dist/agent.exe dist/SHA256SUMS deploy/compose.yaml deploy/compose.coolify.yaml deploy/compose.https.yaml .env.example
+            dist/MotorTownFleet.exe dist/update.json dist/agent.exe dist/SHA256SUMS deploy/compose.yaml deploy/compose.coolify.yaml deploy/compose.https.yaml .env.example

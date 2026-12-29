@@ -26,14 +26,22 @@ export interface AppStatus {
   storeBytes: number;
   sharePosition: boolean | null;
 }
+export interface UpdateState {
+  enabled: boolean;
+  phase: "" | "loading" | "ready" | "failed";
+  version: string;
+  problem: string;
+  driving: boolean;
+}
 export interface AppState {
+  update: UpdateState;
   status: AppStatus;
   connected: boolean;
   lastServer: string;
   unsentTrips: number;
   waitingForBrowser: boolean;
   connectProblem: string;
-  settings: { port: string; shareMoney: boolean; autostart: boolean; autostartAvailable: boolean };
+  settings: { port: string; shareMoney: boolean; autoUpdate: boolean; autostart: boolean; autostartAvailable: boolean };
 }
 export type LiveSample = Metrics & { vehicleRef: VehicleRef | null; position: Position | null; capturedAt: string };
 export type LocalTrip = Pick<Trip, "id" | "startedAt" | "endedAt" | "durationS" | "movingS" | "distanceM" | "distanceMethod" | "maxSpeedKmh" | "avgMovingSpeedKmh" | "fuelUsedL" | "energyUsedKwh" | "vehicleRef" | "quality" | "condition"> & { active: boolean; synced: boolean };
