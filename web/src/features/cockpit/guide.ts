@@ -17,6 +17,12 @@ export interface Way extends XY {
   road: boolean;
   path: [number, number][];
   turns: Turn[];
+  /** How long earlier drives took. Absent when too little has been driven, or with an older server. */
+  seconds?: number | null;
+  /** The seconds at every point of the path. */
+  times?: number[];
+  /** Part of the way on which somebody has driven before, from 0 to 1. */
+  measured?: number;
 }
 export type Mode = "auto" | "job" | "fuel";
 export interface Target {
@@ -46,7 +52,11 @@ export interface Progress {
   /** Distance from the way. */
   offM: number;
   leftM: number;
-  next: { to: Turn["to"]; inM: number } | null;
+  /** Seconds to the destination, or null when they are not known. */
+  leftS: number | null;
+  next: (XY & { to: Turn["to"]; inM: number }) | null;
+  /** The turn after the next one. */
+  then: (XY & { to: Turn["to"]; inM: number }) | null;
   /** The part of the way that is still ahead. */
   ahead: [number, number][];
   /** Direction of the way here, in degrees like the heading of the vehicle. */
@@ -56,7 +66,7 @@ export interface Progress {
 /** Where a position is on the way. */
 export function follow(way: Way, at: XY): Progress {
   let along = 0;
-  let best = { off: Number.POSITIVE_INFINITY, along: 0, i: 1, x: way.x, y: way.y };
+  let best = { off: Number.POSITIVE_INFINITY, along: 0, i: 1, t: 0, x: way.x, y: way.y };
   for (let i = 1; i < way.path.length; i++) {
     const [ax, ay] = way.path[i - 1] as [number, number];
     const [bx, by] = way.path[i] as [number, number];
@@ -64,10 +74,16 @@ export function follow(way: Way, at: XY): Progress {
     const t = l > 0 ? Math.min(1, Math.max(0, ((at.x - ax) * (bx - ax) + (at.y - ay) * (by - ay)) / (l * l))) : 0;
     const [x, y] = [ax + (bx - ax) * t, ay + (by - ay) * t];
     const off = Math.hypot(at.x - x, at.y - y);
-    if (off < best.off - 0.01) best = { off, along: along + l * t, i, x, y };
+    if (off < best.off - 0.01) best = { off, along: along + l * t, i, t, x, y };
     along += l;
   }
-  const turn = way.turns.find((t) => t.atM > best.along + 5);
+  const first = way.turns.findIndex((t) => t.atM > best.along + 5);
+  const turn = (i: number) => {
+    const t = first < 0 ? undefined : way.turns[i];
+    return t ? { to: t.to, x: t.x, y: t.y, inM: t.atM - best.along } : null;
+  };
+  const times = way.times?.length === way.path.length ? way.times : null;
+  const passed = times ? (times[best.i - 1] ?? 0) + ((times[best.i] ?? 0) - (times[best.i - 1] ?? 0)) * best.t : 0;
   // Seen over some metres, because the first piece can be very short.
   let ahead = best.i;
   while (ahead < way.path.length - 1 && Math.hypot((way.path[ahead]?.[0] ?? 0) - best.x, (way.path[ahead]?.[1] ?? 0) - best.y) < 15) ahead++;
@@ -75,7 +91,9 @@ export function follow(way: Way, at: XY): Progress {
   return {
     offM: best.off,
     leftM: along - best.along,
-    next: turn ? { to: turn.to, inM: turn.atM - best.along } : null,
+    leftS: times ? Math.max(0, (times.at(-1) ?? 0) - passed) : null,
+    next: turn(first),
+    then: turn(first + 1),
     ahead: [[best.x, best.y], ...way.path.slice(best.i)],
     directionDeg: (Math.atan2(dy - best.y, dx - best.x) * 180) / Math.PI,
   };
@@ -95,6 +113,9 @@ export interface Guide {
   progress: Progress | null;
 }
 export type AskWay = (body: { from: XY; to?: Target["to"]; nearest?: Target["nearest"] }) => Promise<{ way: Way | null }>;
+
+/** The clock time of the arrival. */
+export const arrival = (seconds: number, now = Date.now()) => new Date(now + seconds * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
 /** Keeps a way to the target and asks for a new one when the driver leaves it. */
 export function useGuide(ask: AskWay, target: Target | null, position: XY | null | undefined): Guide | null {

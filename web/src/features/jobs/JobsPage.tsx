@@ -5,7 +5,7 @@ import { useApp } from "../../app/context";
 import { Button, Dialog, Empty, Input, Loaded, Notice, Page, Panel, useFeedback } from "../../components/ui";
 import { call } from "../../lib/api";
 import { useCollection, useNow } from "../../lib/data";
-import { age, distance, num, parseTime } from "../../lib/format";
+import { age, distance, minutes, num, parseTime } from "../../lib/format";
 import type { Economy } from "../production/economy";
 import { useEconomy } from "../production/economy";
 import type { Order, Site } from "../../types";
@@ -15,18 +15,22 @@ import { jobText, progress } from "./jobs";
 export interface Way {
   m: number;
   road: boolean;
+  /** How long earlier drives took, or null when too little has been driven. */
+  seconds: number | null;
+  /** Part of the way that somebody has driven before, from 0 to 1. */
+  measured: number;
 }
 /** Distances by the roads that are known, otherwise in a straight line. */
-export function useDistances(company: string, pairs: [number, number, number, number][]) {
+export function useDistances(company: string, pairs: [number, number, number, number][], /** Whether the vehicle carries cargo on each of them. */ loaded: boolean[] = pairs.map(() => true)) {
   return useQuery({
-    queryKey: ["distances", company, pairs],
+    queryKey: ["distances", company, pairs, loaded],
     enabled: pairs.length > 0,
     staleTime: 60_000,
     placeholderData: (old) => old,
-    queryFn: async () => (await call<{ distances: Way[] }>("POST", "/routes/distances", { company, pairs: pairs.slice(0, 100) })).distances,
+    queryFn: async () => (await call<{ distances: Way[] }>("POST", "/routes/distances", { company, pairs: pairs.slice(0, 100), loaded: loaded.slice(0, 100) })).distances,
   });
 }
-export const wayText = (w: Way | undefined) => (w ? `${distance(w.m)}${w.road ? " by road" : " straight"}` : "");
+export const wayText = (w: Pick<Way, "m" | "road"> & { seconds?: number | null } | undefined) => (w ? `${distance(w.m)}${w.road ? " by road" : " straight"}${w.seconds != null ? `, about ${minutes(w.seconds)}` : ""}` : "");
 
 export default function JobsPage() {
   const { company, user, can, memberName, membership } = useApp();

@@ -36,6 +36,14 @@ test("the app works without an account", async () => {
   await expect(page.locator(".leaflet-driven-pane")).toHaveAttribute("data-pieces", /^[1-9]\d+$/, { timeout: 60_000 });
   await open("Trips");
   await expect(page.getByRole("row", { name: /DEMO Semi Truck/ })).toContainText("Only on this PC");
+  await open("Connection");
+  await page.getByLabel("Read directions and warnings aloud").check();
+  await app.says("Voice directions are on.");
+  await open("Driving");
+  await page.getByRole("button", { name: "Large gauges" }).click();
+  await page.getByRole("button", { name: "Voice on" }).click();
+  await expect(page.getByRole("button", { name: "Voice off" })).toBeVisible();
+  await page.getByRole("button", { name: "Close" }).click();
 });
 
 test("a drive survives closing the app", async () => {

@@ -100,7 +100,7 @@ const misses = 4;
 const leastM = 500;
 
 /** The longest road that both drives took in the same direction, and who was faster on it. */
-export function compare(a: Dot[], b: Dot[]): Common | null {
+export function compare(a: Dot[], b: Dot[], least = leastM): Common | null {
   const cells = new Map<string, number[]>();
   for (let j = 0; j + 1 < b.length; j++) {
     const d = b[j] as Dot;
@@ -155,7 +155,7 @@ export function compare(a: Dot[], b: Dot[]): Common | null {
   }
   close();
   const [first, end] = [best[0], best.at(-1)];
-  if (!first || !end || length(best) < leastM) return null;
+  if (!first || !end || length(best) < least) return null;
   return {
     lengthM: length(best), fromA: first.p.t, fromB: first.o.t, secondsA: (end.p.t - first.p.t) / 1000, secondsB: (end.o.t - first.o.t) / 1000,
     rows: best.map(({ p, o }) => ({ m: p.m - first.p.m, lead: (o.t - first.o.t - (p.t - first.p.t)) / 1000, a: p.kmh, b: o.kmh })),

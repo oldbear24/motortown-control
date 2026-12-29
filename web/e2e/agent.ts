@@ -66,6 +66,10 @@ export class TestApp {
     this.process.stderr?.on("data", (d) => (this.output += String(d)));
     return this.wait(/READY (\S+)/);
   }
+  /** Waits until the app has said a sentence. Without its window it writes instead of speaking. */
+  async says(text: string): Promise<void> {
+    await this.wait(new RegExp(`(SAY ${text})`));
+  }
   /** The address that the app would have opened in the default browser. */
   opened = () => this.wait(/OPEN (\S+)/);
   private async wait(pattern: RegExp): Promise<string> {

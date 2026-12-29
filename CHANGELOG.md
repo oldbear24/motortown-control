@@ -2,6 +2,21 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
+## 0.6.0 – not released yet
+
+- **Spoken directions:** the app says the next turn on the way to your job, also while the game covers its window, and reads warnings aloud. On a phone, the
+  second screen speaks. Off until you turn it on under **Connection** or with **Voice**.
+- **Real travel times:** the server learns how fast you drive each road, by vehicle and with or without cargo. The second screen shows the arrival, and jobs,
+  routes and "What next?" show the time from your own drives. The tracks of the last 30 days count from the start.
+- **Profit by vehicle:** income, fuel, tolls and repairs from the changes of your balance, and what fuel costs at each station. This is an estimate and needs
+  **Send my money balance too** in the app.
+- **Goals** for a week or a month, such as 500 tonnes together, and **badges** for every member.
+- **Races:** every lap that the game has timed, by track, and where you won or lost time against another lap. Times of challenges can be compared as well.
+- **Problem places** on the map: hard braking, sharp turns, speeding, hot engines and lost time.
+- Notifications for reached goals and new badges.
+
+Update the server first; the app follows by itself.
+
 ## 0.5.0 – 2026-12-29
 
 - **Navigation** on the second screen and in the app's large gauges: the way to load and deliver your job, with the next turn, and to the nearest fuel station

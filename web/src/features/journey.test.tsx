@@ -25,7 +25,7 @@ describe("navigation", () => {
   });
   it("knows the place on the way and the next turn", () => {
     const p = follow(way, { x: 60, y: 8 });
-    expect(p).toMatchObject({ offM: 8, leftM: 440, next: { to: "left", inM: 140 }, directionDeg: 0 });
+    expect(p).toMatchObject({ offM: 8, leftM: 440, next: { to: "left", inM: 140, x: 200, y: 0 }, then: null, leftS: null, directionDeg: 0 });
     expect(p.ahead[0]).toEqual([60, 0]);
     const after = follow(way, { x: 201, y: -100 });
     expect(after.next).toBeNull();

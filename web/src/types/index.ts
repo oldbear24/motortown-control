@@ -454,6 +454,24 @@ export interface Challenge extends Base {
   radiusM: number;
   createdBy: string;
 }
+/** A course of the game. Laps belong to it by where they lead, because the game has no names. */
+export interface RaceTrack extends Base {
+  name: string;
+  kind: string;
+  startX: number;
+  startY: number;
+  lengthM: number;
+}
+export interface RaceLap extends Base {
+  track: string;
+  driver: string;
+  model: string;
+  startedAt: string;
+  seconds: number;
+  lengthM: number;
+  number: number | null;
+  maxSpeedKmh: number | null;
+}
 export interface Rank {
   driver: string;
   trips: number;
@@ -462,6 +480,8 @@ export interface Rank {
   deliveredKg: number;
   deliveries: number;
   jobs: number;
+  /** Null without a visible balance. */
+  earned: number | null;
   fuelUsedL: number;
   fuelPer100Km: number | null;
   fuelPer100Tkm: number | null;
@@ -532,6 +552,8 @@ export interface Leg {
   snapToM: number | null;
   problem?: string;
   coordinates: [number, number][] | null;
+  /** Set when the time comes from earlier drives: the part of the way that has been driven. */
+  measured?: number;
 }
 export interface Preview {
   legs: Leg[] | null;

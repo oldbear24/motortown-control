@@ -41,7 +41,7 @@ export interface AppState {
   unsentTrips: number;
   waitingForBrowser: boolean;
   connectProblem: string;
-  settings: { port: string; shareMoney: boolean; autoUpdate: boolean; sound: boolean; autostart: boolean; autostartAvailable: boolean };
+  settings: { port: string; shareMoney: boolean; autoUpdate: boolean; sound: boolean; voice: boolean; autostart: boolean; autostartAvailable: boolean };
 }
 export type LiveSample = Metrics & { vehicleRef: VehicleRef | null; position: Position | null; capturedAt: string };
 export type LocalTrip = Pick<Trip, "id" | "startedAt" | "endedAt" | "durationS" | "movingS" | "distanceM" | "distanceMethod" | "maxSpeedKmh" | "avgMovingSpeedKmh" | "fuelUsedL" | "energyUsedKwh" | "vehicleRef" | "quality" | "condition" | "stats"> & { active: boolean; synced: boolean };
@@ -65,6 +65,8 @@ export interface Team {
 export const useAppState = () => useQuery({ queryKey: ["state"], refetchInterval: 1000, queryFn: () => local<AppState>("GET", "/state") });
 export const useLive = () => useQuery({ queryKey: ["live"], refetchInterval: 200, structuralSharing: false, queryFn: () => local<{ sample: LiveSample | null; ageMs: number; warnings: Warning[] | null; rangeM: number | null }>("GET", "/live") });
 export const useHistory = () => useQuery({ queryKey: ["history"], refetchInterval: 5000, queryFn: async () => (await local<{ points: { at: string; sample: LiveSample }[] }>("GET", "/history?minutes=10")).points.map((p) => ({ at: p.at, metrics: p.sample, position: p.sample.position, break: false })) });
+/** The voice of Windows that reads directions aloud. */
+export const useVoiceInfo = (enabled: boolean) => useQuery({ queryKey: ["voice"], enabled, staleTime: 60_000, queryFn: () => local<{ available: boolean; name: string; english: boolean }>("GET", "/voice") });
 export const useTrips = () => useQuery({ queryKey: ["trips"], refetchInterval: 5000, queryFn: () => local<LocalTrip[]>("GET", "/trips") });
 export const useTrack = (id: string, version: string) => useQuery({ queryKey: ["track", id, version], placeholderData: (old) => old, queryFn: () => local<TrackPoint[]>("GET", `/trips/${encodeURIComponent(id)}/track`) });
 export const useTeam = (connected: boolean) => useQuery({ queryKey: ["team"], enabled: connected, refetchInterval: 2000, retry: false, queryFn: () => local<Team | null>("GET", "/team") });

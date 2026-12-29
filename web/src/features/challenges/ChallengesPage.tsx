@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import { useApp } from "../../app/context";
-import { Button, Check, Empty, Input, Loaded, Notice, Page, Panel, Table, useFeedback } from "../../components/ui";
+import { Button, Check, Empty, Input, Loaded, Notice, Page, Panel, Select, Table, useFeedback } from "../../components/ui";
 import { call } from "../../lib/api";
 import { useCollection } from "../../lib/data";
 import { dateTime, distance, lapTime, num } from "../../lib/format";
@@ -9,8 +9,10 @@ import type { Challenge } from "../../types";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import { useMapLayers } from "../map/useMapLayers";
 import type { XY } from "../map/worldMap";
+import { GainLegend, type Gains, LapCompare } from "../races/LapCompare";
 
 interface Time {
+  id: string;
   driver: string;
   session: string;
   model: string;
@@ -40,6 +42,8 @@ export default function ChallengesPage() {
   const [withVia, setWithVia] = useState(false);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
+  const [gains, setGains] = useState<{ name: string; parts: Gains } | null>(null);
+  useEffect(() => map?.setGains(draft ? [] : (gains?.parts ?? [])), [map, gains, draft]);
   const current = list.data?.find((c) => c.id === chosen) ?? list.data?.[0];
   const next = draft && nextPart(draft, withVia);
   const course = useMemo(() => (draft ? { ...draft, via: withVia ? draft.via : null, radiusM } : current ? courseOf(current) : null), [draft, withVia, current]);
@@ -83,6 +87,7 @@ export default function ChallengesPage() {
         <div className="grid content-start gap-3">
           {next && <Notice tone="info">{prompts[next]}</Notice>}
           <div className="h-[26rem] overflow-hidden rounded-lg border border-line"><WorldMapView onReady={setMap} label="Map with the challenge" /></div>
+          {gains && !draft && gains.parts.length > 1 && <GainLegend name={gains.name} />}
         </div>
         <div className="grid content-start gap-5">
           {draft ? (
@@ -118,16 +123,23 @@ export default function ChallengesPage() {
           )}
         </div>
       </div>
-      {!draft && current && <Times key={current.id} challenge={current} remove={(current.createdBy === user.id || can.plan) && <Button tone="remove" onClick={() => void remove(current)}>Delete challenge</Button>} />}
+      {!draft && current && <Times key={current.id} challenge={current} onGains={setGains} remove={(current.createdBy === user.id || can.plan) && <Button tone="remove" onClick={() => void remove(current)}>Delete challenge</Button>} />}
       <p className="text-sm text-soft">The clock runs from leaving the start circle to reaching the finish circle, each with a radius of {radiusM} m. A pause, the autopilot or a respawn makes a try invalid. Members who hide their position get no times. Drives of the last 24 hours count for a new challenge as well.</p>
     </Page>
   );
 }
 
-function Times({ challenge, remove }: { challenge: Challenge; remove: React.ReactNode }) {
+function Times({ challenge, remove, onGains }: { challenge: Challenge; remove: React.ReactNode; onGains: (g: { name: string; parts: Gains } | null) => void }) {
   const { company, memberName, user } = useApp();
+  const [pair, setPair] = useState<[string, string]>(["", ""]);
   const times = useQuery({ queryKey: ["times", challenge.id], refetchInterval: 15_000, queryFn: () => call<{ best: Time[]; recent: Time[] }>("GET", `/challenges/${challenge.id}/times`) });
   const at = (t: Time) => dateTime(t.at.replace(" ", "T"), company.timezone);
+  const list = times.data?.best ?? [];
+  const mine = list.find((t) => t.id === pair[0]) ?? list.find((t) => t.driver === user.id) ?? list[0];
+  const rival = list.find((t) => t.id === pair[1] && t !== mine) ?? list.find((t) => t !== mine);
+  const name = mine ? memberName(mine.driver) : "";
+  const show = useCallback((parts: Gains | null) => onGains(parts && { name, parts }), [onGains, name]);
+  const options = (without?: Time) => list.filter((t) => t !== without).map((t): [string, string] => [t.id, `${memberName(t.driver)}, ${lapTime(t.seconds)}`]);
   const speed = (t: Time) => `${num((t.lengthM / t.seconds) * 3.6)} km/h`;
   return (
     <Loaded query={times}>
@@ -152,6 +164,18 @@ function Times({ challenge, remove }: { challenge: Challenge; remove: React.Reac
                   </tr>
                 ))}
               </Table>
+              {mine && rival && (
+                <details>
+                  <summary className="font-bold">Compare two drivers</summary>
+                  <div className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-5">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Select label="Driver" value={mine.id} onChange={(e) => setPair([e.target.value, rival.id])} options={options()} />
+                      <Select label="Compared with" value={rival.id} onChange={(e) => setPair([mine.id, e.target.value])} options={options(mine)} />
+                    </div>
+                    <LapCompare a={{ id: mine.id, name, seconds: mine.seconds }} b={{ id: rival.id, name: memberName(rival.driver), seconds: rival.seconds }} onGains={show} />
+                  </div>
+                </details>
+              )}
               <details>
                 <summary className="font-bold">Latest tries</summary>
                 <Table caption="Latest tries" head={["Date", "Driver", "Time", "Vehicle", "Average"]}>

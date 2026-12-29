@@ -4,7 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useApp } from "../../app/context";
 import { Button, Check, Copy, Input, Loaded, Notice, Select, TextArea, cx, useFeedback } from "../../components/ui";
 import { call, errorText, pb, query } from "../../lib/api";
-import { UNAVAILABLE, distance, duration, num } from "../../lib/format";
+import { UNAVAILABLE, distance, duration, minutes, num } from "../../lib/format";
 import type { Assumptions, MapPoint, Preview, Route, RouteStop, Stop } from "../../types";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import { useMapLayers } from "../map/useMapLayers";
@@ -16,7 +16,7 @@ export const routeTypes: Record<Route["type"], string> = { bus: "Bus", cargo: "C
 export const statusNames: Record<Route["status"], string> = { draft: "Draft", active: "Active", archived: "Archived" };
 const actions: [Stop["action"], string][] = [["stop", "Stop"], ["load", "Load"], ["unload", "Unload"], ["refuel", "Refuel"], ["waypoint", "Pass through"]];
 const assumptionFields: [keyof Assumptions, string, string][] = [
-  ["averageSpeedKmh", "Average speed (km/h)", "Leave empty to use the road speeds."],
+  ["averageSpeedKmh", "Average speed (km/h)", "Leave empty to use the times of earlier drives."],
   ["loadingMinutes", "Loading per round (min)", ""],
   ["turnaroundMinutes", "Turnaround per round (min)", ""],
   ["revenuePerCycle", "Income per round", "Your own experience in the game."],
@@ -256,7 +256,7 @@ function Editor({ route, initial = none, prepared }: { route?: Route; initial?: 
                       )}
                       {leg && (
                         <p className={cx("px-1.5 text-sm", leg.problem && leg.problem !== "not_driven_yet" ? "font-semibold text-bad" : "text-soft")}>
-                          {leg.problem === "not_driven_yet" ? `${distance(leg.lengthM)} straight, nobody has driven this way yet` : leg.problem === "no_road_connection" ? "No road connection to the next stop" : leg.problem === "stop_too_far_from_road" ? `Too far from a known road (${distance(Math.max(leg.snapFromM ?? 0, leg.snapToM ?? 0))})` : `${distance(leg.lengthM)}${last ? " back to stop 1" : ""}${leg.method === "road_graph" ? "" : " straight"}`}
+                          {leg.problem === "not_driven_yet" ? `${distance(leg.lengthM)} straight, nobody has driven this way yet` : leg.problem === "no_road_connection" ? "No road connection to the next stop" : leg.problem === "stop_too_far_from_road" ? `Too far from a known road (${distance(Math.max(leg.snapFromM ?? 0, leg.snapToM ?? 0))})` : `${distance(leg.lengthM)}${last ? " back to stop 1" : ""}${leg.method === "road_graph" ? "" : " straight"}${leg.measured !== undefined && leg.seconds !== null ? `, about ${minutes(leg.seconds)} in earlier drives` : ""}`}
                         </p>
                       )}
                     </div>

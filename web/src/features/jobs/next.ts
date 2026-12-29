@@ -25,6 +25,14 @@ export interface Suggestion extends Candidate {
   loadedShare: number;
   paid: number | null;
   paidPerKm: number | null;
+  /** For the whole way, or null when it is not known from earlier drives. */
+  seconds: number | null;
+  paidPerHour: number | null;
+}
+interface Way {
+  m: number;
+  road: boolean;
+  seconds?: number | null;
 }
 
 const maxJobs = 20;
@@ -54,17 +62,21 @@ export function candidates(here: XY, open: Order[], economy: Economy | null): Ca
 
 export type By = "share" | "money";
 /** Puts the best transport first: the least empty driving, or the most money for the whole way. */
-export function rate(list: Candidate[], ways: ({ m: number; road: boolean } | undefined)[], earned: Earning[], by: By): Suggestion[] {
+export function rate(list: Candidate[], ways: (Way | undefined)[], earned: Earning[], by: By): Suggestion[] {
   const out = list.flatMap((c, i): Suggestion[] => {
     const [empty, loaded] = [ways[i * 2], ways[i * 2 + 1]];
     if (!empty || !loaded) return [];
     const known = earned.filter((e) => e.fromName === c.from.name && e.toName === c.to.name && e.cargoName === c.cargoName && e.paidTimes > 0);
     const paid = known.length ? known.reduce((sum, e) => sum + (average(e) ?? 0), 0) / known.length : null;
     const total = Math.max(1, empty.m + loaded.m);
-    return [{ ...c, emptyM: empty.m, loadedM: loaded.m, road: empty.road && loaded.road, loadedShare: loaded.m / total, paid, paidPerKm: paid === null ? null : (paid / total) * 1000 }];
+    const seconds = empty.seconds != null && loaded.seconds != null ? empty.seconds + loaded.seconds : null;
+    return [{ ...c, seconds, paidPerHour: paid === null || !seconds ? null : (paid / seconds) * 3600, emptyM: empty.m, loadedM: loaded.m, road: empty.road && loaded.road, loadedShare: loaded.m / total, paid, paidPerKm: paid === null ? null : (paid / total) * 1000 }];
   });
+  // Time says more than distance, but only when it is known for everything that is compared.
+  const byTime = out.every((s) => s.paid === null || s.paidPerHour !== null);
+  const money = (s: Suggestion) => (byTime ? s.paidPerHour : s.paidPerKm) ?? -1;
   // Jobs that somebody asked for go before ideas.
-  return out.sort((a, b) => (by === "money" ? (b.paidPerKm ?? -1) - (a.paidPerKm ?? -1) : 0) || Number(!!b.order) - Number(!!a.order) || b.loadedShare - a.loadedShare);
+  return out.sort((a, b) => (by === "money" ? money(b) - money(a) : 0) || Number(!!b.order) - Number(!!a.order) || b.loadedShare - a.loadedShare);
 }
 
 /** What is made next to a place, so the way back need not be empty. */

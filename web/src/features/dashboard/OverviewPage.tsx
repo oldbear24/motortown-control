@@ -5,6 +5,8 @@ import { call } from "../../lib/api";
 import { useCollection, useNow } from "../../lib/data";
 import { age, distance, duration, parseTime, withUnit } from "../../lib/format";
 import { ageSeconds, agentOnline, describe, freshness } from "../../lib/freshness";
+import { GoalCard } from "../goals/GoalsPage";
+import { useGoals } from "../goals/goals";
 import type { Agent, LiveState, Notice, Trip, Vehicle } from "../../types";
 
 export default function OverviewPage() {
@@ -16,6 +18,8 @@ export default function OverviewPage() {
   const vehicles = useCollection<Vehicle>("vehicles", company.id);
   const trips = useCollection<Trip>("trips", company.id, { sort: "-startedAt" });
   const notices = useCollection<Notice>("notifications", company.id, { sort: "-created" });
+  const goals = useGoals(company.id);
+  const running = (goals.data ?? []).filter((g) => Date.parse(g.to) > now).slice(0, 3);
   const mine = (agents.data ?? []).filter((a) => a.registeredBy === user.id && !a.revokedAt);
   const online = mine.some((a) => agentOnline(a, now, thresholds));
   const ownLive = live.data?.find((s) => s.driver === user.id && freshness(s, now, thresholds) === "live");
@@ -92,6 +96,11 @@ export default function OverviewPage() {
           )}
         </Panel>
         <div className="grid content-start gap-5">
+          {running.length > 0 && (
+            <Panel title="Goals" actions={<Link to="/goals" className="font-semibold text-sign underline">All goals</Link>}>
+              <div className="grid gap-5">{running.map((g) => <GoalCard key={g.id} goal={g} />)}</div>
+            </Panel>
+          )}
           <Panel title="Fleet">
             <p>
               Registered vehicles: {vehicles.data?.length ?? 0}. Drivers with live data: {current.length}.
@@ -103,7 +112,7 @@ export default function OverviewPage() {
               <ul className="grid gap-2">
                 {[...notices.data].sort((a, b) => parseTime(b.created) - parseTime(a.created)).slice(0, 5).map((n) => (
                   <li key={n.id}>
-                    {n.readAt ? <p className="text-soft">{n.message} {age((now - parseTime(n.created)) / 1000)}</p> : <Box tone="warn">{n.message} <span className="text-soft">{age((now - parseTime(n.created)) / 1000)}</span></Box>}
+                    {n.readAt ? <p className="text-soft">{n.message} {age((now - parseTime(n.created)) / 1000)}</p> : <Box tone={n.severity === "info" ? "info" : "warn"}>{n.message} <span className="text-soft">{age((now - parseTime(n.created)) / 1000)}</span></Box>}
                   </li>
                 ))}
               </ul>

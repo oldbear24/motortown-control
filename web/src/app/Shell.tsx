@@ -15,6 +15,8 @@ const icons: Record<string, string> = {
   Jobs: "M4 7h16v13H4zM9 7V4h6v3M8 13l3 3 5-6",
   Ranking: "M4 20v-7h5v7M9.500 20V8h5v12M15 20v-5h5v5M3 20h18",
   Challenges: "M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 13V9M9 2h6M12 2v3M18 6l1.500-1.500",
+  Races: "M5 21V4M5 4h15v10H5M10 4v10M15 4v10M5 9h15",
+  Goals: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 16.500a4.500 4.500 0 1 0 0-9 4.500 4.500 0 0 0 0 9zM12 12h.01",
   Condition: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v6M12 15v6M3 12h6M15 12h6",
   Trips: "M4 4v16h16M7 15l4-5 3 3 5-7",
   Analytics: "M5 20V11M12 20V4M19 20v-6",
@@ -23,7 +25,7 @@ const icons: Record<string, string> = {
 };
 const nav: [string, string][] = [
   ["/", "Overview"], ["/map", "Map"], ["/driving", "Driving"], ["/fleet", "Fleet"], ["/routes", "Routes"], ["/production", "Production"], ["/jobs", "Jobs"],
-  ["/trips", "Trips"], ["/condition", "Condition"], ["/ranking", "Ranking"], ["/challenges", "Challenges"], ["/analytics", "Analytics"], ["/agents", "App"], ["/organization", "Organization"],
+  ["/trips", "Trips"], ["/condition", "Condition"], ["/ranking", "Ranking"], ["/goals", "Goals"], ["/challenges", "Challenges"], ["/races", "Races"], ["/analytics", "Analytics"], ["/agents", "App"], ["/organization", "Organization"],
 ];
 const mobile = new Set(["Overview", "Map", "Driving", "Fleet"]);
 
@@ -46,7 +48,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const links = (
     <nav aria-label="Main" className="grid gap-0.5">
       {nav.map(([to, label]) => (
-        <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => cx("flex min-h-10 items-center gap-3 rounded-md px-3 pt-0.5 font-semibold", isActive ? "bg-white text-[#0b5cad]" : "text-white/90 hover:bg-white/12")}>
+        <NavLink key={to} to={to} end={to === "/"} className={({ isActive }) => cx("flex min-h-9 items-center gap-3 rounded-md px-3 pt-0.5 font-semibold", isActive ? "bg-white text-[#0b5cad]" : "text-white/90 hover:bg-white/12")}>
           <Icon name={label} />
           {label}
         </NavLink>

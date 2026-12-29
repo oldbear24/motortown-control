@@ -21,6 +21,7 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 |---|---|---|
 | 2026-12-29 | Jobs, warnings, driven distances, second screen, ranking, points of interest | Loading and unloading are derived from the weight; thresholds of our own are named in the code and the manual |
 | 2026-12-29 | Navigation, earnings, suggestions, replay, convoy, challenges, notifications on phones | Payments are derived from the balance ([ADR 0011](decisions/0011-navigation-earnings-challenges-push.md)) |
+| 2026-12-29 | Spoken directions, real travel times, profit by vehicle, goals and badges, race page, problem map | Learned from drives and derived from the balance and the race timer ([ADR 0012](decisions/0012-learned-from-drives.md)) |
 | 2026-12-29 | Vehicle IDs were misunderstood | A positive ID is a number in the list of one owner; links now belong to a driver (ADR 0010) |
 | 2026-12-29 | World files may contain a road network | Routes, chains and jobs use it. One-way roads and heights are unknown unless the file has them |
 | 2026-12-29 | The app updates itself | Signed updates from the own server or GitHub ([ADR 0008](decisions/0008-automatic-updates.md)) |
@@ -73,9 +74,13 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Jobs: loading, unloading, coupling a trailer, lost cargo, two deliveries, hidden position, foreign organizations | Pass with simulated weights. **Not yet seen with real cargo:** the recording had an empty trailer |
 | Navigation on a real map with the recorded drive | The way follows the road and names the next turn and the nearest fuel station. **Not yet driven in the game** |
 | Earnings: payment, toll on the way, hidden balance | Pass with simulated balances. In the recording, the balance changed once, by a toll. **A real payment has not been seen yet** |
+| Accounts: fuel, toll, repair, delivery in two parts, other purchases, leaving the vehicle for a moment, hidden balance | Pass; the ledger adds up to the change of the balance. **Only the toll has been seen in a real drive** |
+| Travel times: two drives, with and without cargo, the way back, unknown roads, calculated twice | Pass. On the real map, 4.4 km: 186 s estimated, 185 s driven |
+| Laps: late reports, pause, holes, joining later, disqualification, courses of one lap | Pass with simulated timers. **A real race has not been recorded yet** |
+| Voice: six whole drives with the same sentences in the app and on the website; speech of Windows into memory, without sound | Pass. **Not yet heard in the game** |
 | Challenges: speeds up to 288 km/h, laps, shortcuts, autopilot, pause, respawn, holes | Pass |
 | Notifications: encryption against the example of RFC 8291, unknown services, ended subscriptions, shared devices | Pass. The worker shows a message in Chrome in CI. **Not yet sent to a real phone** |
-| Browser tests: 31, for the website, sign-in, maps, production, linking, history and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
+| Browser tests: 37, for the website, sign-in, maps, production, linking, history, goals, profit, laps, problem places, voice and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |
@@ -88,8 +93,9 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 
 ## Requests to the project owner
 
-1. **Deliver one real load** with version 0.5.0, a job taken and **Send my money balance too** turned on (restart the app after that). It shows whether jobs
-   complete themselves and payments are recognized.
+1. **Deliver one real load** with a job taken and **Send my money balance too** turned on (restart the app after that), and fill up on the way. It shows whether jobs
+   complete themselves, and whether payments and fuel are recognized. Compare it with **Analytics → Latest changes of the balance**.
+   Also useful: one race or time attack in the game, and a drive with **Read directions and warnings aloud**.
 2. **Turn on notifications** on your phone (My profile) and press **Send a test**.
 3. **Was the recording made on a public multiplayer server?** If not, please make another one there. Also useful: refuelling, a loaded
    trailer, and leaving and entering a vehicle, with the speed, fuel and coolant temperature that the game shows at one moment.

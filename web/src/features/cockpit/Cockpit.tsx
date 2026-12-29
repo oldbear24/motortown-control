@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cx } from "../../components/ui";
 import { distance, gear, num } from "../../lib/format";
 import type { Order, Warning } from "../../types";
@@ -7,7 +7,8 @@ import { type Values, axles } from "../driving/values";
 import { jobText } from "../jobs/jobs";
 import type { WorldMap } from "../map/worldMap";
 import { CockpitMap, ConvoyList, GuideSign } from "./Panels";
-import { type AskWay, type Mate, type Measure, type Mode, type XY, chooseTarget, useConvoy, useGuide } from "./guide";
+import { type AskWay, type Guide, type Mate, type Measure, type Mode, type XY, chooseTarget, useConvoy, useGuide } from "./guide";
+import { Announcer, freshWarnings } from "./voice";
 
 /** Keeps the screen of a phone or tablet on while it is used as a second display. */
 export function useScreenOn() {
@@ -46,6 +47,10 @@ export interface CockpitProps {
   /** Without them, for example without a connection, there is no navigation. */
   ask?: AskWay | undefined;
   measure?: Measure | undefined;
+  /** Directions and warnings read aloud. In the app, the program behind the window speaks. */
+  voice?: { on: boolean; set: (on: boolean) => void; say?: (text: string) => void; /** It was on before, and needs a click to go on. */ paused?: boolean } | undefined;
+  /** The driver chose the way to the job or to fuel. */
+  onMode?: ((mode: Mode) => void) | undefined;
   /** Draws images and roads on the map. */
   onMap: (map: WorldMap | null) => void;
   onClose: () => void;
@@ -54,8 +59,26 @@ export interface CockpitProps {
 const nowhere: AskWay = () => Promise.resolve({ way: null });
 const unknown: Measure = () => Promise.resolve({ distances: [] });
 
+/** Speaks when it is time for it, and only while it is turned on. */
+function useVoice(say: ((text: string) => void) | null | undefined, guide: Guide | null, me: CockpitProps["me"], speedKmh: number | null | undefined, warnings: Warning[] | null | undefined) {
+  const announcer = useRef<Announcer | null>(null);
+  const told = useRef(new Map<string, number>());
+  useEffect(() => {
+    if (!say) {
+      announcer.current = null;
+      return;
+    }
+    if (!me) return;
+    announcer.current ??= new Announcer();
+    for (const text of announcer.current.next({ t: Date.now() / 1000, target: guide?.target ?? null, way: guide?.way, x: me.x, y: me.y, headingDeg: me.headingDeg, speedKmh: speedKmh ?? 0 })) say(text);
+  }, [say, guide?.target, guide?.way, me, speedKmh]);
+  useEffect(() => {
+    if (say && warnings) for (const text of freshWarnings(told.current, Date.now(), warnings)) say(text);
+  }, [say, warnings]);
+}
+
 /** Large values that can be read from a distance: always bright on dark, like instruments at night. */
-export function Cockpit({ m, me, mates, rangeM, warnings, job, status, ask, measure, onMap, onClose }: CockpitProps) {
+export function Cockpit({ m, me, mates, rangeM, warnings, job, status, ask, measure, voice, onMode, onMap, onClose }: CockpitProps) {
   const [full, setFull] = useState(false);
   const [view, setView] = useState<View>(storedView);
   const [mode, setMode] = useState<Mode>("auto");
@@ -67,6 +90,11 @@ export function Cockpit({ m, me, mates, rangeM, warnings, job, status, ask, meas
   const electric = m.energyKwh != null;
   const guide = useGuide(ask ?? nowhere, ask ? chooseTarget(mode, job, warnings, electric) : null, me);
   const convoy = useConvoy(measure ?? unknown, me, mates, view === "convoy" && !!measure);
+  useVoice(voice?.on ? voice.say : null, guide, me, m.speedKmh, warnings);
+  const lead = (to: Mode) => {
+    setMode(to);
+    onMode?.(to);
+  };
   const choose = (v: View) => {
     setView(v);
     localStorage.setItem(viewKey, v);
@@ -137,7 +165,8 @@ export function Cockpit({ m, me, mates, rangeM, warnings, job, status, ask, meas
           <span role="group" aria-label="View" className="flex overflow-hidden rounded-md border border-[#33424f]">
             {views.map(([v, label]) => <button key={v} type="button" aria-pressed={view === v} onClick={() => choose(v)} className={cx("min-h-11 px-4", view === v ? "bg-[#eef2f0] font-bold text-[#17232d]" : "text-[#eef2f0]")}>{label}</button>)}
           </span>
-          {ask && (toFuel ? job && <Link onClick={() => setMode("job")}>Back to the job</Link> : <Link onClick={() => setMode("fuel")}>{electric ? "Nearest charger" : "Nearest fuel"}</Link>)}
+          {ask && (toFuel ? job && <Link onClick={() => lead("job")}>Back to the job</Link> : <Link onClick={() => lead("fuel")}>{electric ? "Nearest charger" : "Nearest fuel"}</Link>)}
+          {voice && <button type="button" aria-pressed={voice.on} onClick={() => voice.set(!voice.on)} className={cx("min-h-11 rounded-md border border-[#33424f] px-4", voice.on ? "bg-[#eef2f0] font-bold text-[#17232d]" : "text-[#eef2f0]")}>{voice.paused ? "Turn voice on again" : `Voice ${voice.on ? "on" : "off"}`}</button>}
           {document.fullscreenEnabled && <Link onClick={() => void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => undefined)}>{full ? "Leave full screen" : "Full screen"}</Link>}
           <Link onClick={onClose}>Close</Link>
         </span>

@@ -11,7 +11,7 @@
   member revokes their PCs in the same transaction.
 - **Location:** members see each other's position by design, and the invitation says so before joining. When somebody turns
   sharing off, the server drops the position before storing anything and clears the current one. Earlier tracks remain until
-  those trips are deleted. Direction and movement forces are dropped too, because the shape of the way could be drawn from them. The other
+  those trips are deleted. Without a position there are no learned speeds, problem places, laps or names of places either. Direction and movement forces are dropped too, because the shape of the way could be drawn from them. The other
   values, such as speed, steering and tyres, stay visible.
 
 ## Secrets
@@ -51,7 +51,8 @@ use a long password. The server never opens a browser. Whoever can read the log 
 - Notifications travel through the push service of the browser maker (Google, Mozilla, Apple or Microsoft). The text is encrypted for the device
   (RFC 8291), but the service sees the address of the server and the time. The server calls only these services, whatever address a browser reports.
   Signing out ends the notifications of that device.
-- Whoever sends the money balance shows it to the organization, and also what single deliveries paid. It is off by default.
+- Whoever sends the money balance shows it to the organization, and also every single change with what it was probably for. It is off by default.
+- Learned speeds are kept by driver, but only the server reads them. They are deleted with the account.
 - Navigation sends the position of the vehicle to the own server even if it is hidden from other members. It is used for the answer and not stored.
 - Organizations can add images to their map. The project does not check whether they are allowed to use them.
 - PocketBase 0.40 contains `disintegration/imaging`, which can crash on crafted TIFF files; no fix exists. TIFF uploads are

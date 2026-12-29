@@ -26,6 +26,13 @@ export function duration(seconds: number | null | undefined): string {
   return h > 0 ? `${h} h ${m} min` : `${m} min ${s % 60} s`;
 }
 
+/** Estimated times in whole minutes: seconds would look exact. */
+export function minutes(seconds: number): string {
+  const m = Math.round(seconds / 60);
+  if (m < 1) return "less than a minute";
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+}
+
 export function age(seconds: number): string {
   if (seconds < 1.5) return "just now";
   if (seconds < 60) return `${Math.round(seconds)} s ago`;

@@ -8,6 +8,7 @@ import { useCollection } from "../../lib/data";
 import { UNAVAILABLE, distance, duration, num, withUnit } from "../../lib/format";
 import type { Vehicle } from "../../types";
 import { dayRange, localDay } from "../trips/TripsPage";
+import { AccountsPanel } from "./AccountsPanel";
 import { EarningsPanel } from "./EarningsPanel";
 
 interface Known {
@@ -99,6 +100,7 @@ export default function AnalyticsPage() {
                   </Table>
                 </Panel>
               ))}
+              <AccountsPanel {...dayRange(f.from, f.to)} driver={f.driver} vehicle={f.vehicle} vehicleName={vehicleName} />
               <EarningsPanel {...dayRange(f.from, f.to)} />
               <p className="text-sm text-soft">Days follow the time zone {s.timezone}. Income and costs are amounts your members entered; trips without an amount are left out instead of counting as zero.{s.truncated && " Only the first 20,000 trips are included. Choose a shorter period."}</p>
             </>

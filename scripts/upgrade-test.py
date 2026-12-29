@@ -65,8 +65,8 @@ def main(old, new):
         iso = lambda t: t.isoformat().replace("+00:00", "Z")
         details = {} if old == "0.1.0" else {"engineDamage": 0.02, "wheels": [{"f": 2, "r": side, "tire": 80, "brake": 150, "damage": 0.25} for side in (-1, 1)]}
         batch = {"schemaVersion": 2 if details else 1, "batchId": "batch-0001", "agentSessionId": "session-0001", "sessionOrdinal": 1, "sentAt": iso(now), "sessionEnded": True,
-                 "samples": [{"sequence": i + 1, "capturedAt": iso(now - dt.timedelta(seconds=59 - i)), "source": "native_udp", "isDriving": True,
-                              "speedKmh": 72.0, "position": {"x": 20.0 * i, "y": 5.0, "z": 0.0}, **details} for i in range(60)]}
+                 "samples": [{"sequence": i + 1, "capturedAt": iso(now - dt.timedelta(seconds=149 - i)), "source": "native_udp", "isDriving": True,
+                              "speedKmh": 72.0, "position": {"x": 20.0 * i, "y": 5.0, "z": 0.0}, **details} for i in range(150)]}
         call("POST", "/api/fleet/v1/agents/telemetry", agent, batch)
         trips = lambda t: call("GET", "/api/collections/trips/records", t)["items"]
         before = wait("trip", lambda: trips(token))[0]
@@ -82,6 +82,10 @@ def main(old, new):
         roads = wait("driven roads", lambda: call("GET", f"/api/fleet/v1/map/driven?company={company}", token)["lines"])
         after = trips(token)
         assert len(after) == 1 and after[0]["id"] == before["id"] and after[0]["distanceM"] == before["distanceM"] and after[0]["earnings"] == 700, after
+        # Drives from before the update teach the new version how long a way takes.
+        pair = {"company": company, "pairs": [[200, 5, 2200, 5]]}
+        known = wait("travel time", lambda: next((d["seconds"] for d in call("POST", "/api/fleet/v1/routes/distances", token, pair)["distances"] if d.get("seconds")), None), 90)
+        assert 90 < known < 110, known
         if details:  # the new version finds tyre wear in the samples of the old one
             trip = wait("condition", lambda: next((x for x in trips(token) if x.get("condition")), None))
             assert trip["condition"]["wheels"][0]["end"] == 0.25, trip

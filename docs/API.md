@@ -33,9 +33,15 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 | POST `/orders`, DELETE `/orders/{id}` | Dispatcher and above | Create jobs (up to 50); delete one |
 | POST `/orders/{id}/take`, `/release`, `/done`, `/reopen` | Member; afterwards its driver or a dispatcher | Take, give back, finish or repeat a job |
 | GET `/agents/orders`, POST `/agents/orders/{id}/{action}` | Agent | Open jobs and the own ones; the same actions |
-| POST `/routes/distances`, `/agents/distances` | Member; agent | Up to 100 distances by known roads, otherwise straight |
-| POST `/navigation`, `/agents/navigation` | Member; agent | The way `from` a position `to` a place, or to the `nearest` `fuel` or `charger`, with turns. The position is not stored |
+| POST `/routes/distances`, `/agents/distances` | Member; agent | Up to 100 distances by known roads, otherwise straight, with `seconds` from earlier drives; `loaded` says for each whether there is cargo |
+| POST `/navigation`, `/agents/navigation` | Member; agent | The way `from` a position `to` a place, or to the `nearest` `fuel` or `charger`, with turns. `seconds`, `times` and `measured` come from earlier drives. The position is not stored |
 | GET `/earnings?company=&from=&to=` | Member | What transports paid, from the rise of the balance while unloading |
+| GET `/accounts?company=&from=&to=&driver=&vehicle=` | Member | Income and costs of every vehicle, fuel prices and the latest changes of the balance |
+| GET `/map/problems?company=&kind=&from=&to=&driver=` | Member | Places with `brake`, `turn`, `speeding`, `hot` or `slow` |
+| GET `/goals?company=`, `/badges?company=` | Member | Goals with their progress; badges with the values of every member |
+| POST `/goals`, DELETE `/goals/{id}` | Dispatcher and above | Set or delete a goal |
+| GET `/laps/{id}/trace` | Member | The driven way of a lap or of a time in a challenge: seconds, x, y, km/h |
+| PATCH `/race-tracks/{id}` | Whoever has driven it, dispatcher and above | Rename a track |
 | POST `/challenges` | Member | Create a time challenge with `start`, `end` and an optional point `via` |
 | GET `/challenges/{id}/times` | Member | Best time of every driver, and the latest ones |
 | DELETE `/challenges/{id}` | Its creator, dispatcher and above | Delete it with its times |

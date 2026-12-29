@@ -171,7 +171,7 @@ export interface PlaceMarker extends MapPlace {
 export class WorldMap {
   readonly map: L.Map;
   private markers = new Map<string, L.Marker>();
-  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), course: L.layerGroup(), cursor: L.layerGroup(), sites: L.layerGroup(), names: L.layerGroup(), places: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
+  private groups = { image: L.layerGroup(), roads: L.layerGroup(), points: L.layerGroup(), trail: L.layerGroup(), course: L.layerGroup(), gains: L.layerGroup(), problems: L.layerGroup(), cursor: L.layerGroup(), sites: L.layerGroup(), names: L.layerGroup(), places: L.layerGroup(), route: L.layerGroup(), vehicles: L.layerGroup() };
   private grid = new (Grid as unknown as new (o: L.GridLayerOptions) => L.GridLayer)({ minZoom: -8, maxZoom: 3, noWrap: true });
   private readonly driven: DrivenRoads;
   private resize: ResizeObserver;
@@ -352,6 +352,32 @@ export class WorldMap {
       L.tooltip({ permanent: true, direction: "center", className: `town-name ${p.kind}` }).setLatLng(at).setContent(text(p.name)).addTo(this.groups.names);
     }
   };
+
+  /** A lap in parts: where it won time against another one, and where it lost some. */
+  setGains(parts: { points: XY[]; gain: number }[]): void {
+    this.groups.gains.clearLayers();
+    for (const [weight, opacity] of [[9, 0.95], [5, 1]] as const)
+      for (const { points, gain } of parts) {
+        const color = weight === 9 ? "var(--surface)" : Math.abs(gain) < 0.005 ? "var(--ink-soft)" : gain > 0 ? "var(--series-1)" : "var(--series-2)";
+        L.polyline(points.map((p) => toLatLng(p.x, p.y)), { pane: "trail", color, weight, opacity, interactive: false }).addTo(this.groups.gains);
+      }
+  }
+
+  /** Places with problems: the larger the circle, the more happened there. */
+  setProblems(places: (XY & { size: number; lines: string[] })[]): void {
+    this.groups.problems.clearLayers();
+    for (const p of [...places].reverse()) {
+      const box = document.createElement("div");
+      for (const [i, line] of p.lines.entries()) {
+        const row = document.createElement(i ? "div" : "strong");
+        row.textContent = line;
+        box.append(row);
+      }
+      L.circleMarker(toLatLng(p.x, p.y), { pane: "trail", radius: 4 + 14 * Math.sqrt(p.size), color: "#fff", weight: 1.5, fillColor: "#c2410c", fillOpacity: 0.45 + 0.4 * p.size, bubblingMouseEvents: false })
+        .bindPopup(box)
+        .addTo(this.groups.problems);
+    }
+  }
 
   /** Marks one place on the track, and the place of a second drive at the same time. */
   setCursor(p: XY | null, other?: XY | null): void {

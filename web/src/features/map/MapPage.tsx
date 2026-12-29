@@ -9,6 +9,7 @@ import type { LiveState, Vehicle } from "../../types";
 import { recipeText, useEconomy } from "../production/economy";
 import { WorldMapView, useWorldMap } from "./WorldMapView";
 import { PlaceToggles, usePlaces } from "./places";
+import { Problems } from "./Problems";
 import { useMapLayers } from "./useMapLayers";
 import type { VehicleMarker } from "./worldMap";
 
@@ -109,6 +110,7 @@ export default function MapPage() {
           <Check label="Roads" checked={show.roads} onChange={(roads) => setShow({ ...show, roads })} />
           {sites.length > 0 && <Check label={`Production sites (${sites.length})`} checked={show.sites} onChange={(on) => setShow({ ...show, sites: on })} />}
           <Check label="Last known positions" checked={show.old} onChange={(old) => setShow({ ...show, old })} />
+          <Problems map={map} places={economy?.places} />
           <PlaceToggles places={places} />
           {!membership.shareLocation && <p className="text-sm text-soft">Your own position is hidden. Change this under Organization.</p>}
           <p className="text-sm text-soft">Company AI drivers are not on the map: the game does not provide their position. They are listed under Fleet.</p>

@@ -40,16 +40,20 @@ The app warns about hot coolant (from 100 °C, before the game reports overheati
 destination. It plays a tone, so you notice it in the game; turn it off under **Connection → Play a tone for warnings**. The game sends the coolant
 temperature, but not its level.
 
+**Connection → Read directions and warnings aloud** makes the app speak: "In 300 metres, turn left." You hear it while the game covers the window and also when the window is
+closed. It leads to your job, or to fuel when it gets low, and needs a connection and known roads. The voice is the one of Windows, so nothing is sent anywhere. The sentences
+are English. If Windows has no English voice, add one in its settings under Time and language, Speech.
+
 **Jobs** lists the transports of your organization. Take one and drive: it completes itself when your cargo was loaded near the start and unloaded near the
 destination, and you drive away. This needs your shared position. The nearest jobs come first.
 
 **Driving → Large gauges** fills a second monitor; on a phone or tablet, open **Driving → Second screen** on the website. Both show:
 
-- the way to your job, with the next turn. The way to the nearest fuel station appears by itself when the fuel gets low, or with **Nearest fuel**;
+- the way to your job, with the next turn and the time of arrival. The time comes from earlier drives on these roads. The way to the nearest fuel station appears by itself when the fuel gets low, or with **Nearest fuel**;
 - a map that follows you, and the **convoy**: how far the other members are ahead of you or behind you.
 
 This needs a connection and known roads: from a world file, or driven before. Elsewhere, an arrow points straight to the place. One-way roads and bridges
-are only known if the world file has them.
+are only known if the world file has them. **Voice** turns the spoken directions on. A phone speaks only after you have tapped it, once each time you open the page.
 
 **Trips** can be played back on the map and compared with another drive on the same road.
 

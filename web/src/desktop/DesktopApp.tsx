@@ -1,9 +1,10 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { type Theme, applyTheme, currentTheme } from "../app/theme";
 import { Button, Check, Empty, Input, Loaded, Notice, Page, Panel, Select, Status, Table, cx, useFeedback } from "../components/ui";
 import { type ConditionTrip, Change, ConditionView, tripDate, worst } from "../features/condition/ConditionView";
 import { Cockpit } from "../features/cockpit/Cockpit";
-import type { AskWay, Mate, Measure } from "../features/cockpit/guide";
+import type { AskWay, Mate, Measure, Mode } from "../features/cockpit/guide";
 import { Dashboard } from "../features/driving/Dashboard";
 import { History } from "../features/driving/History";
 import { TripStatsPanel } from "../features/driving/TripStats";
@@ -17,7 +18,7 @@ import { corners, firstView } from "../lib/coords";
 import { age, dateTime, distance, duration, num, withUnit } from "../lib/format";
 import { ageSeconds, defaultThresholds, describe, freshness } from "../lib/freshness";
 import type { TrackPoint } from "../types";
-import { type AppState, type LiveSample, type LocalOrder, type LocalTrip, local, useAppState, useHistory, useLive, useLocalOrders, useLocalWorld, useRoads, useTeam, useTrack, useTrips } from "./local";
+import { type AppState, type LiveSample, type LocalOrder, type LocalTrip, local, useAppState, useHistory, useLive, useLocalOrders, useLocalWorld, useRoads, useTeam, useTrack, useTrips, useVoiceInfo } from "./local";
 import { UpdateNotice, UpdateSettings } from "./Updates";
 
 const none: TrackPoint[] = [];
@@ -30,7 +31,7 @@ export function DesktopApp() {
   const [view, setView] = useState<View>("drive");
   const [trip, setTrip] = useState("");
   const [cockpit, setCockpit] = useState(false);
-  if (cockpit) return <LocalCockpit connected={state.data?.connected === true} close={() => setCockpit(false)} />;
+  if (cockpit) return <LocalCockpit connected={state.data?.connected === true} voice={state.data?.settings.voice === true} close={() => setCockpit(false)} />;
   return (
     <div className="flex h-dvh flex-col sm:flex-row">
       <aside className="shrink-0 bg-[#0b5cad] p-2 sm:w-56">
@@ -95,10 +96,23 @@ function useLocalLayers(map: WorldMap | null, connected: boolean) {
   useEffect(() => map?.setDriven(lines), [map, lines]);
 }
 
+/** Turning it on says a sentence, so the driver knows how loud it is. */
+async function setVoice(on: boolean): Promise<void> {
+  await local("POST", "/settings", { voice: on });
+  if (on) await local("POST", "/voice/test");
+}
+
 const askWay: AskWay = (body) => local("POST", "/navigation", body);
 const measure: Measure = (pairs) => local("POST", "/distances", { pairs });
 
-function LocalCockpit({ connected, close }: { connected: boolean; close: () => void }) {
+// The program behind the window speaks, so it has to know what the driver has chosen here.
+const tellMode = (mode: Mode) => void local("POST", "/voice/mode", { mode }).catch(() => undefined);
+
+function LocalCockpit({ connected, voice: on, close }: { connected: boolean; voice: boolean; close: () => void }) {
+  const client = useQueryClient();
+  const { fail } = useFeedback();
+  const voice = useMemo(() => ({ on, set: (next: boolean) => void setVoice(next).then(() => client.invalidateQueries({ queryKey: ["state"] }), fail) }), [on, client, fail]);
+  useEffect(() => () => tellMode("auto"), []);
   const live = useLive();
   const orders = useLocalOrders(connected);
   const team = useTeam(connected);
@@ -121,7 +135,7 @@ function LocalCockpit({ connected, close }: { connected: boolean; close: () => v
   }, [close]);
   return (
     <Cockpit m={fresh && sample ? sample : {}} me={me} mates={mates} rangeM={live.data?.rangeM} warnings={live.data?.warnings} job={job} status={fresh ? "Live" : "Waiting for the game"}
-      ask={connected ? askWay : undefined} measure={connected ? measure : undefined} onMap={setMap} onClose={close} />
+      ask={connected ? askWay : undefined} measure={connected ? measure : undefined} voice={voice} onMode={tellMode} onMap={setMap} onClose={close} />
   );
 }
 
@@ -436,6 +450,7 @@ function ConnectView({ s }: { s: AppState }) {
   const [history, setHistory] = useState(true);
   const [port, setPort] = useState(s.settings.port);
   const [theme, setTheme] = useState<Theme>(currentTheme);
+  const voice = useVoiceInfo(s.settings.voice);
   const [busy, setBusy] = useState(false);
   const act = async (work: () => Promise<unknown>, done?: string) => {
     setBusy(true);
@@ -495,7 +510,8 @@ function ConnectView({ s }: { s: AppState }) {
       <Section title="App">
         {s.settings.autostartAvailable && <Check label="Start with Windows" hint="The app waits in the notification area next to the clock." checked={s.settings.autostart} onChange={(on) => void act(() => local("POST", "/settings", { autostart: on }), on ? "The app starts with Windows" : "The app does not start with Windows")} />}
         <Check label="Send my money balance too" hint="Off by default. The balance is always visible to you on this PC." checked={s.settings.shareMoney} onChange={(on) => void act(() => local("POST", "/settings", { shareMoney: on }), "Saved. It applies after the next start.")} />
-        <Check label="Play a tone for warnings" hint="You hear it in the game too, for example when the coolant gets hot or a tyre is worn." checked={s.settings.sound} onChange={(on) => void act(() => local("POST", "/settings", { sound: on }), "Saved")} />
+        <Check label="Play a tone for warnings" hint="You hear it in the game too, for example when the coolant gets hot or a tyre is worn. With the voice below, the warning is read aloud instead." checked={s.settings.sound} onChange={(on) => void act(() => local("POST", "/settings", { sound: on }), "Saved")} />
+        <Check label="Read directions and warnings aloud" hint={<>It says the next turn on the way to your job, also while the game covers this window. Directions need a connection to your organization.{s.settings.voice && voice.data && (voice.data.available ? !voice.data.english && ` Windows has no English voice, so ${voice.data.name || "another one"} is used. You can add an English voice in the settings of Windows under Time and language, Speech.` : " Windows has no voice. Add an English one in the settings of Windows under Time and language, Speech.")}</>} checked={s.settings.voice} onChange={(on) => void act(() => setVoice(on), "Saved")} />
         <UpdateSettings s={s} />
         <div className="w-56">
           <Select label="Appearance" value={theme} onChange={(e) => { const t = e.target.value as Theme; setTheme(t); applyTheme(t); }} options={[["system", "Automatic"], ["light", "Day"], ["dark", "Night"]]} />

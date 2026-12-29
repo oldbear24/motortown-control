@@ -3,7 +3,7 @@ import { useApp } from "../../app/context";
 import { Button, Panel, Select, Tabs, useFeedback } from "../../components/ui";
 import { call } from "../../lib/api";
 import { useCollection } from "../../lib/data";
-import { distance, num, parseTime } from "../../lib/format";
+import { distance, minutes, num, parseTime } from "../../lib/format";
 import type { LiveState, Order } from "../../types";
 import { useEarnings } from "../analytics/earnings";
 import { useEconomy } from "../production/economy";
@@ -28,7 +28,7 @@ export function NextPanel({ open }: { open: Order[] }) {
   const x = place && Math.round(place.x / 200) * 200;
   const y = place && Math.round(place.y / 200) * 200;
   const list = useMemo(() => (x === undefined || y === undefined ? [] : candidates({ x, y }, open, economy)), [x, y, open, economy]);
-  const ways = useDistances(company.id, x === undefined || y === undefined ? [] : list.flatMap((c): [number, number, number, number][] => [[x, y, c.from.x, c.from.y], [c.from.x, c.from.y, c.to.x, c.to.y]]));
+  const ways = useDistances(company.id, x === undefined || y === undefined ? [] : list.flatMap((c): [number, number, number, number][] => [[x, y, c.from.x, c.from.y], [c.from.x, c.from.y, c.to.x, c.to.y]]), list.flatMap(() => [false, true]));
   const period = useMemo(() => dayRange(localDay(89), localDay()), []);
   const earned = useEarnings(company.id, period.from, period.to).data ?? [];
   const best = ways.data?.length === list.length * 2 ? rate(list, ways.data, earned, by) : [];
@@ -60,8 +60,8 @@ export function NextPanel({ open }: { open: Order[] }) {
               <div className="min-w-0">
                 <p className="font-semibold">{s.cargoName}, {s.from.name} to {s.to.name}</p>
                 <p className="text-soft">
-                  {distance(s.emptyM)} empty, then {distance(s.loadedM)} with cargo{s.road ? "" : ", partly in a straight line"}. {num(s.loadedShare * 100)} % of the way is loaded.
-                  {s.paid !== null && <> Paid about <strong className="text-ink">{num(s.paid)} {company.currencyLabel}</strong> before, {num(s.paidPerKm)} for each kilometre.</>}
+                  {distance(s.emptyM)} empty, then {distance(s.loadedM)} with cargo{s.road ? "" : ", partly in a straight line"}. {num(s.loadedShare * 100)} % of the way is loaded.{s.seconds !== null && ` It takes about ${minutes(s.seconds)}.`}
+                  {s.paid !== null && <> Paid about <strong className="text-ink">{num(s.paid)} {company.currencyLabel}</strong> before, {s.paidPerHour !== null ? `${num(s.paidPerHour)} for an hour of driving` : `${num(s.paidPerKm)} for each kilometre`}.</>}
                 </p>
                 {back.length > 0 && <p className="text-sm text-soft">You can load {back.join(" or ")} there afterwards.</p>}
               </div>

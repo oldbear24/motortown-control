@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useApp } from "../../app/context";
 import { call } from "../../lib/api";
@@ -12,6 +12,9 @@ import { useMapLayers } from "../map/useMapLayers";
 import { useEconomy } from "../production/economy";
 import { Cockpit, useScreenOn } from "./Cockpit";
 import type { AskWay, Mate, Measure } from "./guide";
+import { canSpeak, speak } from "./voice";
+
+const voiceKey = "fleet.voice";
 
 /** For a phone or tablet next to the monitor. */
 export default function CockpitPage() {
@@ -36,10 +39,18 @@ export default function CockpitPage() {
       ? [{ id: s.id, name: memberName(s.driver), x: s.position.x, y: s.position.y, headingDeg: s.metrics.headingDeg, speedKmh: s.metrics.speedKmh, fuelPercent: s.metrics.fuelPercent }] : [])),
     [live.data, driver, now, thresholds, memberName],
   );
-  const ask = useCallback<AskWay>((body) => call("POST", "/navigation", { company: company.id, ...body }), [company.id]);
+  const ask = useCallback<AskWay>((body) => call("POST", "/navigation", { company: company.id, driver, ...body }), [company.id, driver]);
+  // A browser speaks only after a click on this page, so the choice is made again every time.
+  const [on, setOn] = useState(false);
+  const voice = useMemo(() => canSpeak() ? { on, paused: !on && localStorage.getItem(voiceKey) === "1", say: speak, set: (next: boolean) => {
+    setOn(next);
+    localStorage.setItem(voiceKey, next ? "1" : "0");
+    if (next) speak("Voice directions are on.");
+    else speechSynthesis.cancel();
+  } } : undefined, [on]);
   const measure = useCallback<Measure>((pairs) => call("POST", "/routes/distances", { company: company.id, pairs }), [company.id]);
   return (
     <Cockpit m={fresh ? state.metrics : {}} me={me} mates={mates} rangeM={fresh ? state.rangeM : null} warnings={fresh ? state.warnings : null} job={job}
-      status={state ? describe(state, now, thresholds) : "No driving data yet"} ask={ask} measure={measure} onMap={setMap} onClose={() => navigate("/driving")} />
+      status={state ? describe(state, now, thresholds) : "No driving data yet"} ask={ask} measure={measure} voice={voice} onMap={setMap} onClose={() => navigate("/driving")} />
   );
 }

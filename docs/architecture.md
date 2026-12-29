@@ -27,6 +27,7 @@ collections and realtime; Go code adds what needs a transaction or a calculation
 | `jobs`, `integrations` | Trips every 15 s, warnings, weekly summary, retention; Discord |
 | `orders`, `worlds` | Jobs for members, matched with loading and unloading; imported worlds |
 | `challenges` | Time challenges: finds valid times in the drives |
+| `goals`, `races` | Goals and badges; laps from the timer of the game and their tracks |
 | `push` | Notifications for browsers and phones (Web Push) |
 
 ### Ingest
@@ -47,11 +48,14 @@ Tracks keep all values every 5 s while driving and every 30 s while standing, pl
 replace the per-minute rollups suggested by the plan. The condition of the vehicle is stored with the trip and outlives its track. Points of open
 drives stay in memory (`drive.Buffer`), so only new samples are read.
 
+From the same points come loading and unloading, the ledger of the balance, laps and problem places. Finished trips teach the server the speeds of the roads
+(`routing.Learn`, ADR 0012); it remembers up to which sample a trip was learned, so nothing counts twice.
+
 ## Windows app (`cmd/app`, `internal/agent`)
 
 UDP receive → decode → sample and session → local database, each step with a bounded queue. `runner.Engine` works the same with and
 without a connection. While connected, it uploads from the database: the open drive first, then older ones in order. `ui` is the
-interface for the window, `store` the database. `cmd/agent` is the same engine on the command line.
+interface for the window, `store` the database, `voice` the rules of the spoken directions and `speech` the voice of Windows. `cmd/agent` is the same engine on the command line.
 
 Samples carry the time of the game's own clock, so a busy PC that reads packets late does not distort speed or distance. A session ends
 after 2 minutes of silence, a vehicle change, a game restart or 12 hours.

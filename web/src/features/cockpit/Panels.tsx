@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { cx } from "../../components/ui";
-import { distance, num } from "../../lib/format";
+import { distance, minutes, num } from "../../lib/format";
 import { WorldMapView, useWorldMap } from "../map/WorldMapView";
 import type { VehicleMarker, WorldMap } from "../map/worldMap";
-import { type Gap, type Guide, type Mate, type XY, angle } from "./guide";
+import { type Gap, type Guide, type Mate, type XY, angle, arrival } from "./guide";
 
 const arrows = {
   left: "M15 20v-7a3 3 0 0 0-3-3H5M9 5l-5 5 5 5",
@@ -44,6 +44,7 @@ export function GuideSign({ guide, headingDeg }: { guide: Guide; headingDeg: num
             {there ? "You are there" : !way.road ? "Straight line" : turned ? "Turn around" : progress.next ? <>{roundM(progress.next.inM)}<span className="sr-only">: {words[next]}</span></> : "Follow the road"}
           </p>
           <p className="truncate text-[3.6vmin]">{target.what} <strong>{name}</strong>, {roundM(progress.leftM)}{!way.road && ". No road is known here."}</p>
+          {progress.leftS !== null && !there && <p className="text-[3.6vmin]">{minutes(progress.leftS)}, arrival about <strong>{arrival(progress.leftS)}</strong></p>}
         </div>
       </>
     );

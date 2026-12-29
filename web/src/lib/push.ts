@@ -4,6 +4,7 @@ export const pushKinds = [
   ["jobs", "Jobs", "A new job, or one that you planned is done."],
   ["friends", "Friends", "A member starts to drive."],
   ["records", "Challenges", "Somebody beat your best time."],
+  ["goals", "Goals and badges", "A goal is reached, or you earned a badge."],
   ["warnings", "Warnings", "Your own vehicle and the connection of your PC."],
 ] as const;
 export type PushKind = (typeof pushKinds)[number][0];
@@ -20,7 +21,7 @@ export function chosenKinds(): PushKind[] {
   } catch {
     // The stored choice is damaged, so the default is used.
   }
-  return ["jobs", "friends", "records"];
+  return ["jobs", "friends", "records", "goals"];
 }
 
 async function subscription(): Promise<PushSubscription | null> {

@@ -15,7 +15,7 @@ import type { WorldMap } from "./map/worldMap";
 import { measures, periodRange, rank } from "./ranking/RankingPage";
 
 describe("ranking", () => {
-  const r = (driver: string, change: Partial<Rank>): Rank => ({ driver, trips: 1, distanceM: 0, movingS: 0, deliveredKg: 0, deliveries: 0, jobs: 0, fuelUsedL: 0, fuelPer100Km: null, fuelPer100Tkm: null, hardPer100Km: null, speedingShare: null, ...change });
+  const r = (driver: string, change: Partial<Rank>): Rank => ({ driver, trips: 1, distanceM: 0, movingS: 0, deliveredKg: 0, deliveries: 0, jobs: 0, earned: null, fuelUsedL: 0, fuelPer100Km: null, fuelPer100Tkm: null, hardPer100Km: null, speedingShare: null, ...change });
   const by = (key: string) => measures.find((m) => m.key === key) ?? (measures[0] as (typeof measures)[0]);
   it("puts the best first and gives no place without a value", () => {
     const list = [r("a", { distanceM: 5, hardPer100Km: 9 }), r("b", { distanceM: 9 }), r("c", { distanceM: 5, hardPer100Km: 1 })];
