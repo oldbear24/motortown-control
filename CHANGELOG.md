@@ -15,6 +15,7 @@ The application uses semantic versioning. The upload schema has its own version 
 - **Notifications on phones and in browsers**, also while the website is closed: jobs, friends who start to drive, beaten times and warnings. Off until you
   turn them on in your profile, for every device separately. This needs HTTPS.
 - In the app, jobs are sorted by the distance from your vehicle.
+- **Fixed:** `scripts/backup.sh` could reject a good backup when the database was large.
 
 Update the server first; the app follows by itself.
 

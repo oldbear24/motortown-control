@@ -171,8 +171,8 @@ test("a challenge takes the times of earlier drives", async () => {
   const make = () => page.evaluate(async () => {
     const { token } = JSON.parse(localStorage.getItem("pocketbase_auth") ?? "{}") as { token: string };
     const ask = async (method: string, path: string, body?: unknown) => (await fetch(path, { method, headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined })).json();
-    const company = ((await ask("GET", "/api/collections/companies/records")) as { items: { id: string }[] }).items[0]?.id;
-    const trips = (await ask("GET", "/api/collections/trips/records?sort=-startedAt")) as { items: { id: string }[] };
+    const company = ((await ask("GET", "/api/collections/companies/records?sort=-created")) as { items: { id: string }[] }).items[0]?.id;
+    const trips = (await ask("GET", `/api/collections/trips/records?sort=-startedAt&filter=${encodeURIComponent(`company = "${company}"`)}`)) as { items: { id: string }[] };
     const { points } = (await ask("GET", `/api/fleet/v1/trips/${trips.items[0]?.id}/track`)) as { points: { position: { x: number; y: number } }[] };
     const places = points.map((p) => ({ x: p.position.x, y: p.position.y }));
     const start = places[1];

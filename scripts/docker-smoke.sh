@@ -28,7 +28,8 @@ compose restart fleet
 compose up -d --wait --wait-timeout 90 --no-build
 curl -fsS -H 'Content-Type: application/json' -d '{"identity":"smoke@example.test","password":"smoke test password"}' \
   "$base/api/collections/users/auth-with-password" | grep -q '"token"'
-compose logs | grep -qi 'pbinstal' && { echo 'the installer of PocketBase is active'; exit 1; }
-compose logs | grep -qE '/setup#[0-9A-Z]{20}'
+logs=$(compose logs) # read completely: "grep -q" on a pipe would sometimes make Compose fail
+grep -qi 'pbinstal' <<<"$logs" && { echo 'the installer of PocketBase is active'; exit 1; }
+grep -qE '/setup#[0-9A-Z]{20}' <<<"$logs"
 docker images --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep smoke
 echo 'container smoke test passed'

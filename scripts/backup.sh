@@ -21,7 +21,8 @@ newest=$(find "$work/backups" -maxdepth 1 -name '*.zip' -printf '%T@ %p\n' | sor
 if [ -n "$(find "$newest" -mmin +2880)" ]; then echo 'warning: the newest backup is older than two days' >&2; fi
 
 unzip -tqq "$newest"
-unzip -p "$newest" data.db | head -c 15 | grep -q 'SQLite format 3' || { echo 'the archive has no valid database' >&2; exit 1; }
+# "head" stops reading early, which unzip reports as a failure when the database is large.
+[ "$(unzip -p "$newest" data.db 2>/dev/null | head -c 15 || true)" = 'SQLite format 3' ] || { echo 'the archive has no valid database' >&2; exit 1; }
 copy="$target/motortown-$(date -u -r "$newest" +%Y%m%d-%H%M%S).zip"
 cp "$newest" "$copy.part" && mv "$copy.part" "$copy"
 (cd "$target" && sha256sum "$(basename "$copy")" > "$(basename "$copy").sha256")
