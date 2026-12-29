@@ -107,7 +107,7 @@ function VehicleForm({ initial, routes, onDone }: { initial: Partial<Vehicle>; r
   const { say, fail, confirm } = useFeedback();
   const [v, setV] = useState({
     label: initial.label ?? "", model: initial.model ?? "", type: initial.type ?? "truck", driverType: initial.driverType ?? "self", assignedUser: initial.assignedUser ?? "",
-    assignedRoute: initial.assignedRoute ?? "", active: initial.active ?? true, notes: initial.notes ?? "", autoLink: initial.autoLink ?? false,
+    assignedRoute: initial.assignedRoute ?? "", active: initial.active ?? true, notes: initial.notes ?? "",
     capacity: initial.capacity == null ? "" : String(initial.capacity), observedStatus: initial.observedStatus ?? "", observedNote: initial.observedNote ?? "",
   });
   const [busy, setBusy] = useState(false);
@@ -152,7 +152,6 @@ function VehicleForm({ initial, routes, onDone }: { initial: Partial<Vehicle>; r
       </fieldset>
       <TextArea label="Notes" maxLength={2000} value={v.notes} onChange={(e) => setV({ ...v, notes: e.target.value })} />
       <Check label="In service" checked={v.active} onChange={(active) => setV({ ...v, active })} />
-      {initial.gameVehicleId && <Check label="Link automatically" hint={`Recognized by the game's vehicle ID ${initial.gameVehicleId}.`} checked={v.autoLink} onChange={(autoLink) => setV({ ...v, autoLink })} />}
       <div className="flex flex-wrap justify-between gap-2">
         {initial.id ? <Button tone="remove" onClick={() => void remove()}>Delete vehicle</Button> : <span />}
         <Button tone="primary" type="submit" busy={busy}>Save vehicle</Button>

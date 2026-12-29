@@ -165,35 +165,31 @@ func (s *Service) startSession(tx core.App, a *pairing.Agent, b *protocol.Batch,
 	if v := first.sample.ProtocolVersion; v != nil {
 		r.Set("protocolVersion", *v)
 	}
-	if v := rememberedVehicle(tx, a.Company.Id, a.Record.GetString("registeredBy"), first.sample.VehicleRef); v != "" {
+	if v := rememberedVehicle(tx, a.Company.Id, a.Record.GetString("registeredBy"), first.sample.Source, first.sample.VehicleRef); v != "" {
 		r.Set("vehicle", v)
 		r.Set("vehicleLink", "remembered")
 	}
 	return r, tx.Save(r)
 }
 
-// rememberedVehicle applies a link that a user explicitly asked to keep. A positive ID of
-// the game together with the model means one vehicle, whoever drives it. Other IDs are
-// shared by many vehicles; then only the driver's own choice for the model counts.
-// Anything else stays unknown.
-func rememberedVehicle(tx core.App, company, driver string, ref *protocol.VehicleRef) string {
+// rememberedVehicle applies a link that the driver asked to keep, for the model and the
+// number of the vehicle. A number is only valid for one owner, so it never applies to other
+// drivers, and an unknown number stays unknown even if the model is known.
+func rememberedVehicle(tx core.App, company, driver, source string, ref *protocol.VehicleRef) string {
 	if ref == nil || ref.Key == "" {
 		return ""
 	}
-	if ref.Unique() {
-		found, err := tx.FindRecordsByFilter("vehicles",
-			"company = {:c} && autoLink = true && gameVehicleKey = {:k} && gameVehicleId = {:i}", "", 2, 0,
-			dbx.Params{"c": company, "k": ref.Key, "i": ref.GameID})
-		if err == nil && len(found) == 1 {
-			return found[0].Id
+	link, err := tx.FindFirstRecordByFilter("vehicle_links", "company = {:c} && user = {:u} && gameVehicleKey = {:k} && gameVehicleId = {:n}",
+		dbx.Params{"c": company, "u": driver, "k": ref.Key, "n": ref.Number()})
+	if err == nil {
+		return link.GetString("vehicle")
+	}
+	if source == protocol.SourceSynthetic { // the demo has one vehicle of each model
+		if v, err := tx.FindFirstRecordByFilter("vehicles", "company = {:c} && gameVehicleKey = {:k}", dbx.Params{"c": company, "k": ref.Key}); err == nil {
+			return v.Id
 		}
 	}
-	link, err := tx.FindFirstRecordByFilter("vehicle_links", "company = {:c} && user = {:u} && gameVehicleKey = {:k}",
-		dbx.Params{"c": company, "u": driver, "k": ref.Key})
-	if err != nil {
-		return ""
-	}
-	return link.GetString("vehicle")
+	return ""
 }
 
 func dateTime(t time.Time) string { return t.UTC().Format(types.DefaultDateLayout) }

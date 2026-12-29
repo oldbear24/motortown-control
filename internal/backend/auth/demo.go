@@ -72,11 +72,11 @@ func seedDemo(tx core.App, company, user string) error {
 	}
 	for _, v := range []map[string]any{
 		{"label": "City bus 7", "model": "DEMO City Bus", "type": "bus", "driverType": "self", "assignedRoute": bus.Id, "capacity": 60,
-			"gameVehicleKey": "DEMO_City_Bus", "gameVehicleId": "9001", "autoLink": true},
+			"gameVehicleKey": "DEMO_City_Bus"},
 		{"label": "Tipper 2", "model": "DEMO Tipper", "type": "truck", "driverType": "human", "assignedRoute": gravel.Id,
-			"gameVehicleKey": "DEMO_Tipper", "gameVehicleId": "9002", "autoLink": true},
+			"gameVehicleKey": "DEMO_Tipper"},
 		{"label": "Semi 1", "model": "DEMO Semi Truck", "type": "truck", "driverType": "self",
-			"gameVehicleKey": "DEMO_Semi_Truck", "gameVehicleId": "9003", "autoLink": true},
+			"gameVehicleKey": "DEMO_Semi_Truck"},
 		{"label": "Company bus 12", "model": "DEMO City Bus", "type": "bus", "driverType": "ai", "assignedRoute": bus.Id},
 	} {
 		v["active"] = true

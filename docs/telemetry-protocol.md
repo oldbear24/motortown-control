@@ -30,8 +30,26 @@ model name and key.
 **Still only documented:** cargo weight above zero, battery vehicles, reverse gear, pause, refuelling, engine damage, overheating, leaving a
 vehicle, and a comparison with the values shown on the game's own display.
 
-Notes: the vehicle ID was −6. Negative IDs do not identify a vehicle, so such a vehicle cannot be linked automatically. Fuel use reached
+Notes: the vehicle ID was −6 ([what that means](#vehicle-id)), and the odometer started at 0.9 km. Fuel use reached
 1,760 L/h at full throttle, far above real trucks.
+
+## Vehicle ID
+
+| ID | Meaning | Source |
+|---|---|---|
+| Above 0 | Number of the vehicle in the list of its owner: a character or a company | Several mods and server tools; the game stores it in the save |
+| Below 0 | A vehicle that nobody owns: spawned, rented or driven by the game | The game's protocol document for −1; mods for the others |
+| 0 | No ID | Mods |
+
+- **Not unique:** the protocol document says so, and version 0.7.10 of the game fixed a mix-up of a personal and a company vehicle with the same ID.
+  Therefore a number counts for one driver and one model only ([decision](decisions/0010-vehicle-identity.md)).
+- **Probably permanent for owned vehicles**, because it is part of the save. Not observed yet: the same number after storing the vehicle, after a restart
+  of the game, and on a multiplayer server. Whether numbers of sold vehicles are given out again is unknown.
+- `vehicle_key` identifies the model and is stable. There is no permanent identifier of a single vehicle in the telemetry.
+
+Sources: [MTDediMod](https://github.com/ASEAN-Motor-Club/MTDediMod/blob/a37d3a06d31033f314afff5098630a97753a98a1/docs/LuaHttpServer/VehicleManagement.md#L965),
+[amc-backend](https://github.com/ASEAN-Motor-Club/amc-backend/blob/a36290dea92bfac4a9021ae69cddace9cb356ff7/src/amc/vehicles.py#L155),
+[MotorTownMods](https://github.com/drpsyko101/MotorTownMods/blob/1d7cf58792d3511b7131cfc2a6eb9c695b45b921/docs/Webhooks.md#L597), and the patch notes of the game.
 
 ## Transport
 

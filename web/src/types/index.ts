@@ -202,18 +202,18 @@ export interface Vehicle extends Base {
   assignedRoute: string;
   notes: string;
   gameVehicleKey: string;
-  gameVehicleId: string;
-  autoLink: boolean;
   observedStatus: "" | "driving" | "idle" | "loading" | "stuck" | "parked" | "unknown";
   observedNote: string;
   observedAt: string;
   observedBy: string;
 }
-/** "When this member drives this model, it is this vehicle." */
+/** "When this member drives this model with this number, it is this vehicle." */
 export interface VehicleLink extends Base {
   user: string;
   vehicle: string;
   gameVehicleKey: string;
+  /** Empty when the vehicle has no number. */
+  gameVehicleId: string;
 }
 export interface Assumptions {
   averageSpeedKmh?: number | null;

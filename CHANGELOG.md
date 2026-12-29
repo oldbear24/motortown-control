@@ -7,17 +7,18 @@ The application uses semantic versioning. The upload schema has its own version 
 - **The Windows app updates itself.** It takes new versions from the server it is connected to, or from GitHub without a connection. It installs them
   only while you are not driving and the window is closed; with an open window it shows a button. Updates need the project's signature. You can turn
   this off under **Connection**.
-
 - **Jobs:** a production chain becomes jobs that members take, on the website or in the app. A job completes itself when cargo was loaded at the start and
   unloaded at the destination, recognized by position and weight.
 - **Warnings** for hot coolant, overheating, worn tyres, engine damage, and fuel that does not last to the destination: in the app with a tone, on the
   website, and on Discord.
-- **Points of interest** on the map: towns, fuel, chargers, car washes, weigh stations, dealers, parking, houses, race tracks. They need a world file of
-  format 2.
+- **Points of interest** on the map: towns, fuel, chargers, car washes, weigh stations, dealers, parking, houses, race tracks. They need a new world file
+  (format 2), which can also contain the road network.
 - **Real distances:** routes, production chains and jobs follow the roads of the world file, or the roads that members have driven.
 - **Second screen** with large gauges for a phone or tablet, and in the app.
 - **Ranking** by distance, deliveries, calm driving, fuel and speed limits, and a weekly summary on Discord.
 - More from the telemetry: driving style, consumption for 100 km and for the cargo, 0 to 100 km/h, braking distance, how long tyres last.
+- **Vehicle links are more exact:** the number that the game gives to owned vehicles tells two trucks of the same model apart. It is valid for one driver
+  only; until now it was wrongly used for everybody. Existing links are kept for the drivers who made these drives.
 
 This version has to be downloaded by hand once more. Later ones arrive by themselves after the server has been updated.
 

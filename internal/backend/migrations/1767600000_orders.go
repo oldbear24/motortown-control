@@ -67,6 +67,9 @@ func init() {
 				return err
 			}
 		}
+		if err := linkByNumber(app); err != nil {
+			return err
+		}
 		// The first summary comes next Monday and not in the middle of a week.
 		year, week := time.Now().UTC().ISOWeek()
 		if _, err := app.DB().NewQuery(`UPDATE {{integration_configs}} SET [[weekly]] = TRUE, [[lastWeekly]] = {:w}`).Bind(dbx.Params{"w": fmt.Sprintf("%d-W%02d", year, week)}).Execute(); err != nil {
@@ -76,6 +79,9 @@ func init() {
 			AND [[sampleCount]] = (SELECT COUNT(*) FROM {{telemetry_samples}} t WHERE t.[[session]] = {{sessions}}.[[id]])`).Execute()
 		return err
 	}, func(app core.App) error {
+		if err := unlinkByNumber(app); err != nil {
+			return err
+		}
 		for name, fields := range map[string][]string{"route_graphs": {"world"}, "trips": {"stats"}, "live_vehicle_states": {"warnings", "rangeM"}, "routes": {"driven"}, "integration_configs": {"weekly", "lastWeekly"}} {
 			c, err := app.FindCollectionByNameOrId(name)
 			if err != nil {
@@ -99,4 +105,56 @@ func init() {
 		}
 		return nil
 	})
+}
+
+// linkByNumber makes links depend on the driver, the model and the number of the vehicle.
+// Until 0.3.0, a number was wrongly thought to mean the same vehicle for every driver
+// (ADR 0010). Such links are kept for the drivers who have driven the vehicle.
+func linkByNumber(app core.App) error {
+	links, err := app.FindCollectionByNameOrId("vehicle_links")
+	if err != nil {
+		return err
+	}
+	links.Fields.Add(text("gameVehicleId", 24, false)) // empty: the vehicle has no number
+	links.RemoveIndex("idx_vehicle_links_model")
+	links.AddIndex("idx_vehicle_links_number", true, "company, user, gameVehicleKey, gameVehicleId", "")
+	if err := app.Save(links); err != nil {
+		return err
+	}
+	if _, err := app.DB().NewQuery(`INSERT OR IGNORE INTO {{vehicle_links}} ([[id]], [[company]], [[user]], [[vehicle]], [[gameVehicleKey]], [[gameVehicleId]], [[created]], [[updated]])
+		SELECT 'n' || lower(hex(randomblob(7))), v.[[company]], s.[[driver]], v.[[id]], v.[[gameVehicleKey]], v.[[gameVehicleId]], v.[[updated]], v.[[updated]]
+		FROM {{vehicles}} v JOIN {{sessions}} s ON s.[[vehicle]] = v.[[id]] AND s.[[driver]] != '' AND json_extract(s.[[vehicleRef]], '$.key') = v.[[gameVehicleKey]]
+			AND json_extract(s.[[vehicleRef]], '$.gameId') = v.[[gameVehicleId]]
+		WHERE v.[[autoLink]] = TRUE AND v.[[gameVehicleKey]] != '' AND CAST(v.[[gameVehicleId]] AS INTEGER) > 0 GROUP BY v.[[id]], s.[[driver]]`).Execute(); err != nil {
+		return err
+	}
+	vehicles, err := app.FindCollectionByNameOrId("vehicles")
+	if err != nil {
+		return err
+	}
+	vehicles.Fields.RemoveByName("gameVehicleId")
+	vehicles.Fields.RemoveByName("autoLink")
+	return app.Save(vehicles)
+}
+
+func unlinkByNumber(app core.App) error {
+	if _, err := app.DB().NewQuery(`DELETE FROM {{vehicle_links}} WHERE [[gameVehicleId]] != ''`).Execute(); err != nil {
+		return err
+	}
+	links, err := app.FindCollectionByNameOrId("vehicle_links")
+	if err != nil {
+		return err
+	}
+	links.RemoveIndex("idx_vehicle_links_number")
+	links.Fields.RemoveByName("gameVehicleId")
+	links.AddIndex("idx_vehicle_links_model", true, "company, user, gameVehicleKey", "")
+	if err := app.Save(links); err != nil {
+		return err
+	}
+	vehicles, err := app.FindCollectionByNameOrId("vehicles")
+	if err != nil {
+		return err
+	}
+	vehicles.Fields.Add(text("gameVehicleId", 24, false), boolean("autoLink"))
+	return app.Save(vehicles)
 }

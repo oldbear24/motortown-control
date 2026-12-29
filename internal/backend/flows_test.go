@@ -584,9 +584,51 @@ func TestVehicleLinking(t *testing.T) {
 	}
 }
 
-// Vehicles that a player owns have negative IDs, which say nothing. The driver's choice
-// for the model has to be kept anyway.
-func TestVehicleWithoutUniqueID(t *testing.T) {
+// Two players can have a vehicle with the same number, so a number counts for one driver.
+func TestVehicleNumbersBelongToOneDriver(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner, friend := e.User("owner"), e.User("friend")
+	company := e.Company(owner, "Org", false)
+	e.Join(company, owner, friend, "dispatcher")
+	pcs := map[string]testutil.Agent{"owner": e.Pair(company, owner), "friend": e.Pair(company, friend)}
+	create := func(label string) string {
+		return e.Must(200, "POST", records("vehicles"), owner.Token, map[string]any{"company": company, "label": label, "type": "truck", "driverType": "self"}).JSON["id"].(string)
+	}
+	n := int64(0)
+	drive := func(who, id string) (session, vehicle string) {
+		t.Helper()
+		n++
+		sid := "session-000" + strconv.FormatInt(n, 10)
+		b := testutil.Batch(sid, n, 1, 2, time.Now(), protocol.SourceNativeUDP)
+		for i := range b.Samples {
+			b.Samples[i].VehicleRef.GameID = id
+		}
+		e.Must(200, "POST", api+"/agents/telemetry", pcs[who].Token, b)
+		r, err := e.App.FindFirstRecordByData("sessions", "agentSessionId", sid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Id, r.GetString("vehicle")
+	}
+	first, second, rented := create("First"), create("Second"), create("Rented")
+	for id, vehicle := range map[string]string{"10": first, "11": second, "-6": rented} {
+		s, _ := drive("owner", id)
+		e.Must(200, "POST", api+"/sessions/"+s+"/vehicle", owner.Token, map[string]any{"vehicleId": vehicle, "remember": true})
+	}
+	for id, want := range map[string]string{"10": first, "11": second, "12": "", "-6": rented, "-1": rented, "0": rented} {
+		if _, got := drive("owner", id); got != want {
+			t.Errorf("%s: %q, want %q", id, got, want)
+		}
+	}
+	if _, got := drive("friend", "10"); got != "" {
+		t.Error("the number of another player's vehicle was used")
+	}
+}
+
+// Zero and negative IDs belong to vehicles without an owner and say nothing. The driver's
+// choice for the model has to be kept anyway.
+func TestVehicleWithoutNumber(t *testing.T) {
 	t.Parallel()
 	e := testutil.New(t, nil)
 	owner, friend := e.User("owner"), e.User("friend")
@@ -830,6 +872,36 @@ func TestUpgradeDrawsExistingDrives(t *testing.T) {
 	r := e.Must(200, "GET", records("trips"), owner.Token, nil)
 	if total(t, r) != 1 || !strings.Contains(r.Raw, `"earnings":700`) || !strings.Contains(r.Raw, `"vehicle":"`+f.ids["vehicles"]+`"`) || !strings.Contains(r.Raw, f.ids["trips"]) {
 		t.Fatalf("the trip changed: %s", r.Raw)
+	}
+}
+
+// Version 0.3.0 kept the number at the vehicle. The link stays for its drivers only.
+func TestUpgradeKeepsVehicleLinks(t *testing.T) {
+	t.Parallel()
+	e := testutil.New(t, nil)
+	owner := e.User("owner")
+	f := populate(e, owner, "Org")
+	migrations := core.NewMigrationsRunner(e.App, core.AppMigrations)
+	if _, err := migrations.Down(1); err != nil {
+		t.Fatal(err)
+	}
+	v, err := e.App.FindRecordById("vehicles", f.ids["vehicles"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Load(map[string]any{"gameVehicleKey": "FixtureTruck", "gameVehicleId": "4711", "autoLink": true})
+	if err := e.App.Save(v); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.App.DB().Update("sessions", dbx.Params{"vehicle": v.Id, "vehicleRef": `{"key":"FixtureTruck","name":"Fixture Truck","gameId":"4711"}`}, dbx.HashExp{"id": f.ids["sessions"]}).Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := migrations.Up(); err != nil {
+		t.Fatal(err)
+	}
+	links, err := e.App.FindAllRecords("vehicle_links", dbx.HashExp{"company": f.company, "gameVehicleId": "4711"})
+	if err != nil || len(links) != 1 || links[0].GetString("vehicle") != v.Id || links[0].GetString("user") != owner.ID || links[0].GetString("gameVehicleKey") != "FixtureTruck" {
+		t.Fatalf("%v %v", links, err)
 	}
 }
 

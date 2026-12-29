@@ -20,6 +20,8 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 | Date | Change | Effect |
 |---|---|---|
 | 2026-12-29 | Jobs, warnings, driven distances, second screen, ranking, points of interest | Loading and unloading are derived from the weight; thresholds of our own are named in the code and the manual |
+| 2026-12-29 | Vehicle IDs were misunderstood | A positive ID is a number in the list of one owner; links now belong to a driver (ADR 0010) |
+| 2026-12-29 | World files may contain a road network | Routes, chains and jobs use it. One-way roads and heights are unknown unless the file has them |
 | 2026-12-29 | The app updates itself | Signed updates from the own server or GitHub ([ADR 0008](decisions/0008-automatic-updates.md)) |
 | 2026-12-28 | Users create organizations themselves and invite others; members see each other's information and location | Shared map moved into the core. Every member may pair their own agent ([ADR 0004](decisions/0004-organizations-and-location-sharing.md)) |
 | 2026-12-28 | Coolant temperature is displayed | Live gauge, trip chart, and the game's own overheating flag |
@@ -64,6 +66,8 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Outage, PC shutdown during it, replay without gaps or duplicates | Pass; the outage lasted seconds, not the 30 minutes of the test matrix |
 | Every value that the app can send is stored in the history and shown on the pages | Pass: compared field by field |
 | A published map against the recorded drive | The drive lies on the road, in the right lane |
+| Road network of a real map against the recorded drive | 999 m by road, 998 m driven; at most 5 m beside the road |
+| Linking by number: two vehicles of one model, another driver, links of version 0.3.0 | Pass on the server |
 | Linking a vehicle with a negative ID, restart, next drive | Pass in the browser and on the server |
 | Jobs: loading, unloading, coupling a trailer, lost cargo, two deliveries, hidden position, foreign organizations | Pass with simulated weights. **Not yet seen with real cargo:** the recording had an empty trailer |
 | Browser tests: 28, for the website, sign-in, maps, production, linking, history and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
@@ -81,10 +85,12 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 
 1. **Was the recording made on a public multiplayer server?** If not, please make another one there. Also useful: refuelling, a loaded
    trailer, and leaving and entering a vehicle, with the speed, fuel and coolant temperature that the game shows at one moment.
-2. **Try the app** on your PC, including the menu of the icon next to the clock.
-3. **Create the Discord application** ([steps](deployment.md#discord)) and try to sign in.
-4. Optional: the current dedicated server ReadMe if you run a server.
-5. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
+2. **Look at the vehicle ID** under Driving → All values for: a truck from your garage, the same truck after storing it and after restarting the game, and a
+   rented one. That confirms or corrects [the meaning of the ID](telemetry-protocol.md#vehicle-id).
+3. **Try the app** on your PC, including the menu of the icon next to the clock.
+4. **Create the Discord application** ([steps](deployment.md#discord)) and try to sign in.
+5. Optional: the current dedicated server ReadMe if you run a server.
+6. Decide on a license for the public repository. Without one, others may read the code but not reuse it.
 
 ## Deviations from the plan
 

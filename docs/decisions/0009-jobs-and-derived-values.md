@@ -15,4 +15,7 @@ The game reports no deliveries, no driving style and no range. These values are 
   need 5 km, and leave out drivers whose values are unknown.
 - **Driven roads** become a network by joining recorded pieces within 6 m and closing gaps of up to 20 m. Both directions are allowed, and height is
   unknown, so distances are approximate at one-way roads and bridges.
+- **Roads of a world file** are preferred over driven roads. They are stored like an imported road file, belong to the world, and are replaced and deleted
+  with it. The map does not draw them when the world has images, because these show the roads already. Real road data stays out of this repository
+  (ADR 0002).
 - In the code, jobs of members are called `orders`, because `jobs` are the background jobs of the server.

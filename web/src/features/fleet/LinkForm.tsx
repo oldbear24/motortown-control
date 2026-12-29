@@ -4,12 +4,13 @@ import { useApp } from "../../app/context";
 import { Button, Check, Input, Notice, Select, useFeedback } from "../../components/ui";
 import { call, pb } from "../../lib/api";
 import { useCollection } from "../../lib/data";
+import { vehicleNumber } from "../../lib/vehicle";
 import type { LiveState, Vehicle, VehicleLink } from "../../types";
 
 const kinds: [Vehicle["type"], string][] = [["truck", "Truck"], ["car", "Car"], ["bus", "Bus"], ["taxi", "Taxi"], ["emergency", "Emergency"], ["other", "Other"]];
 const NEW = "+";
 
-/** Says which fleet vehicle was driven. The game reports the model only. */
+/** Says which fleet vehicle was driven. The game reports the model and, for owned vehicles, a number. */
 export function LinkForm({ onClose, drive, vehicles }: { onClose: () => void; drive: Pick<LiveState, "session" | "driver" | "vehicle" | "vehicleRef">; vehicles: Vehicle[] }) {
   const { company, can } = useApp();
   const { say, fail } = useFeedback();
@@ -17,11 +18,11 @@ export function LinkForm({ onClose, drive, vehicles }: { onClose: () => void; dr
   const model = drive.vehicleRef?.name || "this model";
   const key = drive.vehicleRef?.key ?? "";
   const links = useCollection<VehicleLink>("vehicle_links", company.id, { live: false });
-  const suggestion = vehicles.find((v) => (!!key && v.gameVehicleKey === key) || (!!v.model && v.model === drive.vehicleRef?.name));
+  const number = vehicleNumber(drive.vehicleRef);
+  const suggestion = vehicles.find((v) => !!v.model && v.model === drive.vehicleRef?.name);
   const current = vehicles.find((v) => v.id === drive.vehicle);
-  const kept = links.data?.find((l) => l.user === drive.driver && l.gameVehicleKey === key);
-  // Only a positive ID of the game means one certain vehicle.
-  const unique = Number(drive.vehicleRef?.gameId ?? 0) > 0 && !!key && can.plan;
+  const kept = links.data?.find((l) => l.user === drive.driver && l.gameVehicleKey === key && l.gameVehicleId === number);
+  const who = drive.driver === pb.authStore.record?.id ? "you drive" : "this member drives";
   const [chosen, setChosen] = useState(current?.id ?? suggestion?.id ?? (can.plan && !vehicles.length ? NEW : ""));
   const [label, setLabel] = useState(drive.vehicleRef?.name ?? "");
   const [type, setType] = useState<Vehicle["type"]>("truck");
@@ -43,12 +44,12 @@ export function LinkForm({ onClose, drive, vehicles }: { onClose: () => void; dr
   };
   return (
     <form className="grid gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-      <p>The game reports the model {model}, but not which of your vehicles it is.</p>
+      <p>{number ? `The game reports the model ${model} with the number ${number} in its owner's list.` : `The game reports the model ${model}. This vehicle has no number, which is usual for rented vehicles.`}</p>
       {!vehicles.length && !can.plan ? (
         <Notice tone="info">Your organization has no vehicles yet. An administrator or dispatcher can add them under Fleet.</Notice>
       ) : (
         <>
-          <Select label="Fleet vehicle" value={chosen} onChange={(e) => setChosen(e.target.value)} options={[["", "Not linked"], ...vehicles.map((v): [string, string] => [v.id, v.model && v.model !== v.label ? `${v.label} (${v.model})` : v.label]), ...(can.plan ? [[NEW, "Add as a new vehicle"] as [string, string]] : [])]} hint={suggestion && !current ? `${suggestion.label} was the same model before.` : undefined} />
+          <Select label="Fleet vehicle" value={chosen} onChange={(e) => setChosen(e.target.value)} options={[["", "Not linked"], ...vehicles.map((v): [string, string] => [v.id, v.model && v.model !== v.label ? `${v.label} (${v.model})` : v.label]), ...(can.plan ? [[NEW, "Add as a new vehicle"] as [string, string]] : [])]} hint={suggestion && !current ? `${suggestion.label} is the same model.` : undefined} />
           {chosen === NEW && (
             <div className="grid gap-3 sm:grid-cols-2">
               <Input label="Name" required maxLength={60} value={label} onChange={(e) => setLabel(e.target.value)} />
@@ -58,7 +59,7 @@ export function LinkForm({ onClose, drive, vehicles }: { onClose: () => void; dr
           {chosen !== "" && key && (
             <Check
               label="Remember this for my next drives"
-              hint={unique ? "Applies whenever anybody drives exactly this vehicle, and to earlier drives with it." : `Applies whenever ${drive.driver === pb.authStore.record?.id ? "you drive" : "this member drives"} a ${model}, and to earlier drives without a vehicle. The game does not tell two vehicles of the same model apart.`}
+              hint={number ? `Applies whenever ${who} the ${model} with the number ${number}, and to earlier drives with it. Other members link it themselves, because their vehicles can have the same number.` : `Applies whenever ${who} a ${model} without a number, and to earlier drives without a vehicle.`}
               checked={remember} onChange={setRemember}
             />
           )}

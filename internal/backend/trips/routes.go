@@ -178,9 +178,6 @@ func linkVehicle(e *core.RequestEvent) error {
 	if in.Remember && ref.Key == "" {
 		return kit.Fail(http.StatusConflict, "vehicle_not_identifiable", "The game does not say which model this is, so the link cannot be remembered.")
 	}
-	// The game's own ID recognizes a vehicle for every driver. Remembering it changes the
-	// vehicle, so it needs the right to edit the fleet.
-	byID := ref.Unique() && planner
 	linked := 0
 	err = e.App.RunInTransaction(func(tx core.App) error {
 		if in.VehicleID != "" {
@@ -188,32 +185,21 @@ func linkVehicle(e *core.RequestEvent) error {
 			if err != nil || v.GetString("company") != company {
 				return kit.ErrNotFound
 			}
-			same := v.GetString("gameVehicleKey") == ref.Key && v.GetString("gameVehicleId") == ref.GameID
-			if byID && (in.Remember || (same && v.GetBool("autoLink"))) {
-				v.Set("gameVehicleKey", ref.Key)
-				v.Set("gameVehicleId", ref.GameID)
-				v.Set("autoLink", in.Remember)
-				if err := tx.Save(v); err != nil {
-					return err
-				}
-			}
 		}
-		if err := rememberModel(tx, company, driver, ref.Key, in.VehicleID, in.Remember && !byID); err != nil {
+		if err := remember(tx, company, driver, &ref, in.VehicleID, in.Remember); err != nil {
 			return err
 		}
 		sessions := []string{session.Id}
 		if in.Remember && in.VehicleID != "" {
-			// Earlier drives of the same driver with this model, unless somebody linked them.
-			filter := "company = {:c} && driver = {:d} && vehicle = '' && vehicleRef.key = {:k}"
-			if byID {
-				filter += " && vehicleRef.gameId = {:i}"
-			}
-			earlier, err := tx.FindRecordsByFilter("sessions", filter, "-startedAt", 2000, 0, dbx.Params{"c": company, "d": driver, "k": ref.Key, "i": ref.GameID})
+			// Earlier drives of the same driver with this vehicle, unless somebody linked them.
+			earlier, err := tx.FindRecordsByFilter("sessions", "company = {:c} && driver = {:d} && vehicle = '' && vehicleRef.key = {:k}", "-startedAt", 2000, 0,
+				dbx.Params{"c": company, "d": driver, "k": ref.Key})
 			if err != nil {
 				return err
 			}
 			for _, s := range earlier {
-				if s.Id != session.Id {
+				var other protocol.VehicleRef
+				if err := s.UnmarshalJSONField("vehicleRef", &other); err == nil && s.Id != session.Id && other.Number() == ref.Number() {
 					sessions = append(sessions, s.Id)
 				}
 			}
@@ -255,16 +241,17 @@ func linkVehicle(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, map[string]int{"sessions": linked})
 }
 
-// rememberModel stores or removes the driver's choice for a model.
-func rememberModel(tx core.App, company, driver, key, vehicle string, remember bool) error {
-	if key == "" {
+// remember stores or removes the driver's choice for a model and the number of the vehicle.
+func remember(tx core.App, company, driver string, ref *protocol.VehicleRef, vehicle string, keep bool) error {
+	if ref.Key == "" {
 		return nil
 	}
-	link, err := tx.FindFirstRecordByFilter("vehicle_links", "company = {:c} && user = {:u} && gameVehicleKey = {:k}", dbx.Params{"c": company, "u": driver, "k": key})
+	link, err := tx.FindFirstRecordByFilter("vehicle_links", "company = {:c} && user = {:u} && gameVehicleKey = {:k} && gameVehicleId = {:n}",
+		dbx.Params{"c": company, "u": driver, "k": ref.Key, "n": ref.Number()})
 	if err != nil {
 		link = nil
 	}
-	if !remember || vehicle == "" {
+	if !keep || vehicle == "" {
 		if link == nil {
 			return nil
 		}
@@ -276,7 +263,7 @@ func rememberModel(tx core.App, company, driver, key, vehicle string, remember b
 			return err
 		}
 		link = core.NewRecord(c)
-		link.Load(map[string]any{"company": company, "user": driver, "gameVehicleKey": key})
+		link.Load(map[string]any{"company": company, "user": driver, "gameVehicleKey": ref.Key, "gameVehicleId": ref.Number()})
 	}
 	link.Set("vehicle", vehicle)
 	return tx.Save(link)

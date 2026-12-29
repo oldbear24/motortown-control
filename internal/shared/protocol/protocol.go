@@ -42,8 +42,8 @@ type Position struct {
 	Z float64 `json:"z"`
 }
 
-// VehicleRef is what the game says about the driven vehicle. It does not prove
-// ownership, and GameID is neither unique nor permanent.
+// VehicleRef is what the game says about the driven vehicle. GameID is neither unique nor
+// permanent (ADR 0010).
 type VehicleRef struct {
 	Key       string `json:"key,omitempty"`
 	Name      string `json:"name,omitempty"`
@@ -51,11 +51,14 @@ type VehicleRef struct {
 	ClassHash uint32 `json:"classHash,omitempty"`
 }
 
-// Unique reports whether the game's ID can be used to recognize the vehicle. Negative IDs
-// and zero are shared by many vehicles.
-func (v *VehicleRef) Unique() bool {
-	id, err := strconv.ParseInt(v.GameID, 10, 64)
-	return err == nil && id > 0 && v.Key != ""
+// Number is the number of the vehicle in the list of its owner, a player or a company. Two
+// owners can have the same number. It is empty for zero and negative IDs, which the game
+// gives to vehicles that nobody owns, such as spawned and rented ones.
+func (v *VehicleRef) Number() string {
+	if id, err := strconv.ParseInt(v.GameID, 10, 64); err != nil || id <= 0 {
+		return ""
+	}
+	return v.GameID
 }
 
 // Sample is one normalized observation.

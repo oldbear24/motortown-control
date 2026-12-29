@@ -29,7 +29,7 @@ Errors: `{"code": "forbidden", "message": "Your role does not allow this action.
 | POST `/map/driven/clear` | Owner, administrator | Clear the driven roads |
 | GET `/capabilities?company=` | Member | Available data, thresholds, retention, server time |
 | GET `/live/history?agent=&minutes=` | Member | Detailed samples of up to 60 minutes |
-| POST `/sessions/{id}/vehicle` | Driver, dispatcher and above | Link a drive to a fleet vehicle. `remember` also applies it to earlier and later drives |
+| POST `/sessions/{id}/vehicle` | Driver, dispatcher and above | Link a drive to a fleet vehicle. `remember` also applies it to earlier and later drives of the same driver with the same model and number |
 | POST `/orders`, DELETE `/orders/{id}` | Dispatcher and above | Create jobs (up to 50); delete one |
 | POST `/orders/{id}/take`, `/release`, `/done`, `/reopen` | Member; afterwards its driver or a dispatcher | Take, give back, finish or repeat a job |
 | GET `/agents/orders`, POST `/agents/orders/{id}/{action}` | Agent | Open jobs and the own ones; the same actions |

@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { vehicleNumber } from "../lib/vehicle";
 import type { MapPlace, Order, Rank } from "../types";
 import { Cockpit } from "./cockpit/Cockpit";
 import { type ConditionTrip, wearRates } from "./condition/ConditionView";
+import { AllValues } from "./driving/AllValues";
 import { TripStatsPanel, per100Km } from "./driving/TripStats";
 import { Warnings } from "./driving/Warnings";
 import { jobText, progress } from "./jobs/jobs";
@@ -81,6 +83,14 @@ describe("second screen", () => {
     render(<Cockpit m={{}} rangeM={null} warnings={null} status="No driving data yet" onClose={() => undefined} />);
     expect(screen.getByText("No driving data yet")).toBeTruthy();
     expect(render(<Warnings list={[]} />).container.innerHTML).toBe("");
+  });
+});
+
+describe("vehicle numbers", () => {
+  it("counts positive IDs only", () => {
+    expect(["10", "0", "-1", "-6", "", undefined].map((gameId) => vehicleNumber({ gameId }))).toEqual(["10", "", "", "", "", ""]);
+    render(<AllValues m={{}} vehicle={{ name: "Semi", key: "semi", gameId: "-6" }} />);
+    expect(screen.getByText("-6 (not an owned vehicle)")).toBeTruthy();
   });
 });
 

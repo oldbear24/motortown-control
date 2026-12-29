@@ -1,5 +1,6 @@
 import { Table } from "../../components/ui";
 import { UNAVAILABLE, num, words } from "../../lib/format";
+import { vehicleNumber } from "../../lib/vehicle";
 import type { Position, VehicleRef, Wheel } from "../../types";
 import { type Values, axleName, axles, groups, sideNames, values, wheelValues } from "./values";
 
@@ -8,7 +9,7 @@ export function AllValues({ m, vehicle, position }: { m: Values; vehicle?: Vehic
   const about: [string, string][] = [
     ["Model", vehicle?.name || UNAVAILABLE],
     ["Model key", vehicle?.key || UNAVAILABLE],
-    ["Vehicle ID in the game", vehicle?.gameId || UNAVAILABLE],
+    ["Vehicle ID in the game", vehicle?.gameId ? `${vehicle.gameId}${vehicleNumber(vehicle) ? "" : " (not an owned vehicle)"}` : UNAVAILABLE],
     ["Position", position ? `X ${num(position.x)} m, Y ${num(position.y)} m, height ${num(position.z)} m` : UNAVAILABLE],
   ];
   return (
