@@ -18,6 +18,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/auth"
 	"github.com/oldbear24/motortown-control/internal/backend/challenges"
 	"github.com/oldbear24/motortown-control/internal/backend/fleet"
+	"github.com/oldbear24/motortown-control/internal/backend/goals"
 	"github.com/oldbear24/motortown-control/internal/backend/ingest"
 	"github.com/oldbear24/motortown-control/internal/backend/integrations"
 	"github.com/oldbear24/motortown-control/internal/backend/jobs"
@@ -26,6 +27,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/backend/orders"
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
 	"github.com/oldbear24/motortown-control/internal/backend/push"
+	"github.com/oldbear24/motortown-control/internal/backend/races"
 	"github.com/oldbear24/motortown-control/internal/backend/routing"
 	"github.com/oldbear24/motortown-control/internal/backend/trips"
 	"github.com/oldbear24/motortown-control/internal/backend/worlds"
@@ -47,6 +49,10 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 			m.Kind, m.Title, m.Path = push.Jobs, "Job done", "/jobs"
 		case "record_beaten":
 			m.Kind, m.Title, m.Path = push.Records, "Best time beaten", "/challenges"
+		case "goal_reached":
+			m.Kind, m.Title, m.Path = push.Goals, "Goal reached", "/goals"
+		case "badge_earned":
+			m.Kind, m.Title, m.Path = push.Goals, "New badge", "/goals"
 		}
 		notify.Send([]string{e.Record.GetString("recipient")}, m)
 		return e.Next()
@@ -72,6 +78,8 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		worlds.Register(se)
 		orders.Register(se, agents, notify)
 		challenges.Register(se)
+		races.Register(se)
+		goals.Register(se)
 		if err := notify.Register(se); err != nil {
 			return err
 		}

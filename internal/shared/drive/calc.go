@@ -33,6 +33,7 @@ type Point struct {
 	AI         bool // the autopilot drives
 	Paused     bool
 	Wheels     []Wheel
+	Race       *protocol.Race
 
 	// Via is filled in by Downsample.
 	Via [][2]float64
@@ -70,18 +71,19 @@ func Decode(seq int64, at time.Time, data []byte) (Point, error) {
 		Motion         *struct {
 			AccelRight float64 `json:"accelRight"`
 		} `json:"motion"`
-		Ignition         bool    `json:"ignition"`
-		AIDriving        bool    `json:"aiDriving"`
-		EngineOverheated bool    `json:"engineOverheated"`
-		Paused           bool    `json:"paused"`
-		Wheels           []Wheel `json:"wheels"`
+		Ignition         bool           `json:"ignition"`
+		AIDriving        bool           `json:"aiDriving"`
+		EngineOverheated bool           `json:"engineOverheated"`
+		Paused           bool           `json:"paused"`
+		Wheels           []Wheel        `json:"wheels"`
+		Race             *protocol.Race `json:"race"`
 	}
 	if err := json.Unmarshal(data, &s); err != nil {
 		return Point{}, err
 	}
 	p := Point{Seq: seq, At: at, Pos: s.Position, SpeedKmh: s.SpeedKmh, FuelL: s.FuelL, EnergyKwh: s.EnergyKwh, OdometerKm: s.OdometerKm,
 		Money: s.MoneyBalance, CoolantC: s.CoolantTempC, PowerKw: s.PowerKw, Damage: s.EngineDamage, Overheated: s.EngineOverheated,
-		Paused: s.Paused, Wheels: s.Wheels, Data: data, LimitKmh: s.SpeedLimitKmh, Trailers: s.TrailerCount, Ignition: s.Ignition, AI: s.AIDriving}
+		Paused: s.Paused, Wheels: s.Wheels, Data: data, LimitKmh: s.SpeedLimitKmh, Trailers: s.TrailerCount, Ignition: s.Ignition, AI: s.AIDriving, Race: s.Race}
 	if s.Motion != nil {
 		p.LateralMs2 = &s.Motion.AccelRight
 	}

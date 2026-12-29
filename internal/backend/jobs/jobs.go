@@ -13,9 +13,11 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/oldbear24/motortown-control/internal/backend/challenges"
+	"github.com/oldbear24/motortown-control/internal/backend/goals"
 	"github.com/oldbear24/motortown-control/internal/backend/integrations"
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/push"
+	"github.com/oldbear24/motortown-control/internal/backend/routing"
 	"github.com/oldbear24/motortown-control/internal/backend/trips"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 	"github.com/oldbear24/motortown-control/internal/shared/warn"
@@ -28,6 +30,8 @@ const (
 	purgeBatch     = 5_000
 	cooldown       = 30 * time.Minute
 	wearCooldown   = 12 * time.Hour
+	goalInterval   = time.Minute
+	keepProblems   = 90 * 24 * time.Hour
 	keepNotices    = 30 * 24 * time.Hour
 	keepAudit      = 365 * 24 * time.Hour
 )
@@ -54,6 +58,8 @@ type Runner struct {
 
 	mu    sync.Mutex
 	stats Stats
+	// goalsAt is up to when goals and badges have been checked. Only Goals uses it.
+	goalsAt time.Time
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -108,6 +114,7 @@ func (r *Runner) Start() {
 		r.report("alerts", r.Alerts(ctx, time.Now().UTC()))
 	})
 	loop(weeklyInterval, func(ctx context.Context) { r.report("weekly summary", r.Weekly(ctx, time.Now().UTC())) })
+	loop(goalInterval, func(ctx context.Context) { r.report("goals", r.Goals(ctx, time.Now().UTC())) })
 	r.Push.Start(ctx)
 	loop(purgeInterval, func(context.Context) { r.report("purge", r.Purge(time.Now().UTC())) })
 }
@@ -129,6 +136,8 @@ func (r *Runner) Rollup(now time.Time) {
 	r.report("sessions", err)
 	_, err = r.trips.ProcessDirty()
 	r.report("trips", err)
+	_, err = routing.Learn(r.app)
+	r.report("road speeds", err)
 	for _, o := range r.trips.Completed {
 		r.report("jobs", r.completed(o))
 	}
@@ -136,6 +145,45 @@ func (r *Runner) Rollup(now time.Time) {
 		r.report("challenges", r.beaten(x))
 	}
 	r.record(func(s *Stats) { s.LastRollup, s.LastRollupTook = now, time.Since(start) })
+}
+
+// Goals tells everybody about a goal that was reached, and members about new badges. Only
+// organizations that have driven since the last call are checked.
+func (r *Runner) Goals(ctx context.Context, now time.Time) error {
+	active, err := goals.Active(r.app, r.goalsAt)
+	if err != nil {
+		return err
+	}
+	for _, company := range active {
+		reached, err := goals.Check(r.app, company, now)
+		if err != nil {
+			return err
+		}
+		for _, x := range reached {
+			members, err := r.app.FindAllRecords("memberships", dbx.HashExp{"company": company})
+			if err != nil {
+				return err
+			}
+			for _, m := range members {
+				if err := r.store(company, m.GetString("user"), "goal_reached", "goal:"+x.ID, "info", x.Message, "goals", x.ID); err != nil {
+					return err
+				}
+			}
+			r.report("discord", r.discord.Send(ctx, r.app, company, integrations.Plain(x.Message)))
+		}
+		earned, err := goals.Award(r.app, company, now)
+		if err != nil {
+			return err
+		}
+		for _, x := range earned {
+			if err := r.store(company, x.User, "badge_earned", "badge:"+x.User, "info", "New badge: "+x.Message+".", "badges", x.ID); err != nil {
+				return err
+			}
+			r.report("discord", r.discord.Send(ctx, r.app, company, integrations.Plain(r.name(x.User)+" earned a badge: "+x.Message+".")))
+		}
+	}
+	r.goalsAt = now
+	return nil
 }
 
 // completed tells the person who planned a job, and Discord, that it is done.
@@ -264,6 +312,10 @@ func (r *Runner) Purge(now time.Time) error {
 			SELECT [[id]] FROM {{`+table+`}} WHERE [[created]] < {:before} LIMIT {:batch})`, before); err != nil {
 			return err
 		}
+	}
+	if _, err := r.deleteBatches(`DELETE FROM {{road_problems}} WHERE [[id]] IN (
+		SELECT [[id]] FROM {{road_problems}} WHERE [[at]] < {:before} LIMIT {:batch})`, cut(keepProblems)); err != nil {
+		return err
 	}
 	if _, err := r.deleteBatches(`DELETE FROM {{pairing_codes}} WHERE [[id]] IN (
 		SELECT [[id]] FROM {{pairing_codes}} WHERE [[expiresAt]] < {:before} LIMIT {:batch})`, cut(24*time.Hour)); err != nil {

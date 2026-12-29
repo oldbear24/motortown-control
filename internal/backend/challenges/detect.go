@@ -42,6 +42,7 @@ type Run struct {
 	Seconds     float64
 	LengthM     float64
 	MaxSpeedKmh *float64
+	Trace       drive.Trace
 }
 
 // circle returns where the way from a to b enters and leaves a circle, as shares of the
@@ -70,6 +71,7 @@ func Runs(pts []drive.Point, c Course) []Run {
 	var seq int64
 	var way float64
 	var top *float64
+	var trace drive.Trace
 	passed := false
 	for i := 1; i < len(pts); i++ {
 		a, b := &pts[i-1], &pts[i]
@@ -80,6 +82,14 @@ func Runs(pts []drive.Point, c Course) []Run {
 		}
 		moment := func(share float64) time.Time { return a.At.Add(time.Duration(share * float64(dt))) }
 		step := math.Hypot(b.Pos.X-a.Pos.X, b.Pos.Y-a.Pos.Y)
+		// place returns the point at a share of the way from a to b.
+		place := func(share float64) drive.TracePoint {
+			p := drive.TracePoint{X: a.Pos.X + (b.Pos.X-a.Pos.X)*share, Y: a.Pos.Y + (b.Pos.Y-a.Pos.Y)*share, Kmh: b.SpeedKmh}
+			if !started.IsZero() {
+				p.T = moment(share).Sub(started).Seconds()
+			}
+			return p
+		}
 		if !started.IsZero() {
 			if c.Via != nil && !passed {
 				_, _, enters, leaves := circle(a.Pos, b.Pos, *c.Via, c.RadiusM*nearVia)
@@ -90,15 +100,18 @@ func Runs(pts []drive.Point, c Course) []Run {
 			}
 			if in, _, enters, _ := circle(a.Pos, b.Pos, c.End, c.RadiusM); enters && (c.Via == nil || passed) && way+in*step >= minWayM {
 				if took := moment(in).Sub(started); took <= maxTime {
-					out = append(out, Run{Seq: seq, At: started, Seconds: units.Round(took.Seconds(), 2), LengthM: units.Round(way+in*step, 0), MaxSpeedKmh: top})
+					out = append(out, Run{Seq: seq, At: started, Seconds: units.Round(took.Seconds(), 2), LengthM: units.Round(way+in*step, 0), MaxSpeedKmh: top,
+						Trace: append(trace, place(in))})
 				}
 				started = time.Time{}
 			}
 			way += step
+			trace = append(trace, place(1))
 		}
 		// Whoever comes back to the start begins again.
 		if _, exit, _, leaves := circle(a.Pos, b.Pos, c.Start, c.RadiusM); leaves {
 			started, seq, way, top, passed = moment(exit), a.Seq, (1-exit)*step, b.SpeedKmh, c.Via == nil
+			trace = drive.Trace{place(exit), place(1)}
 		}
 	}
 	return out

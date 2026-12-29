@@ -46,6 +46,13 @@ func RegisterHooks(app core.App) {
 		}
 		return e.Next()
 	}
+	// Learned speeds are kept by driver, but they are no relation of the account.
+	app.OnRecordAfterDeleteSuccess("users").BindFunc(func(e *core.RecordEvent) error {
+		if _, err := e.App.DB().Delete("road_speeds", dbx.HashExp{"driver": e.Record.Id}).Execute(); err != nil {
+			return err
+		}
+		return e.Next()
+	})
 	app.OnRecordCreate("map_datasets").BindFunc(dataset)
 	app.OnRecordUpdate("map_datasets").BindFunc(dataset)
 	app.OnRecordCreate("route_graphs").BindFunc(func(e *core.RecordEvent) error {
@@ -156,7 +163,11 @@ func preview(e *core.RequestEvent, limit *kit.Limiter) error {
 		return kit.Fail(http.StatusUnprocessableEntity, "objective_unavailable",
 			"These roads have no speeds, so the fastest route cannot be calculated.")
 	}
-	return e.JSON(http.StatusOK, Build(in.Stops, in.Loop, graph, in.Objective == "time", snap, fallback, in.Assumptions))
+	speeds, err := loadSpeeds(e.App, in.Company)
+	if err != nil {
+		return err
+	}
+	return e.JSON(http.StatusOK, Build(in.Stops, in.Loop, graph, in.Objective == "time", snap, fallback, in.Assumptions, speeds))
 }
 
 type cachedGraph struct {

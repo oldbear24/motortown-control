@@ -28,11 +28,12 @@ const (
 	Jobs     = "jobs"     // a new job, or one that somebody finished for you
 	Friends  = "friends"  // a member starts to drive
 	Records  = "records"  // somebody beat your time
+	Goals    = "goals"    // a goal is reached, or you earned a badge
 	Warnings = "warnings" // of your own vehicle and app
 )
 
 // Kinds lists them all.
-var Kinds = []string{Jobs, Friends, Records, Warnings}
+var Kinds = []string{Jobs, Friends, Records, Goals, Warnings}
 
 const (
 	perUser   = 10

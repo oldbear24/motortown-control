@@ -77,7 +77,7 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatalf("the trip differs:\n%s\n%s", before.Raw, after.Raw)
 	}
 	// The paired agent keeps working and the trip continues.
-	r.Must(200, "POST", api+"/agents/telemetry", f.agent.Token, testutil.Batch("session-0001", 1, 61, 30, time.Now().Add(30*time.Second-time.Second), protocol.SourceNativeUDP))
+	r.Must(200, "POST", api+"/agents/telemetry", f.agent.Token, testutil.Batch("session-0001", 2, 61, 30, time.Now().Add(30*time.Second-time.Second), protocol.SourceNativeUDP))
 }
 
 // TestLoad simulates the target size: 10 agents at 1 Hz and 20 dashboards. It runs only

@@ -66,6 +66,9 @@ type Leg struct {
 	SnapToM     *float64     `json:"snapToM"`
 	Problem     string       `json:"problem,omitempty"`
 	Coordinates [][2]float64 `json:"coordinates"`
+	// Measured is the part of the way on which somebody has driven before. It is set when the
+	// time comes from drives and not from an assumption or the speeds of an imported network.
+	Measured *float64 `json:"measured,omitempty"`
 }
 
 // Preview is a complete estimate. Any total is nil when one of its parts is unknown.
@@ -82,7 +85,8 @@ type Preview struct {
 // Build calculates legs and estimates. graph may be nil. Points further than snapM from
 // the graph are reported instead of being attached to a distant road. With fallback, legs
 // without a known road are straight lines, because the network is still growing.
-func Build(stops []Stop, loop bool, graph *Graph, byTime bool, snapM float64, fallback bool, a Assumptions) Preview {
+// speeds may be nil. They are used when the user has made no assumption of their own.
+func Build(stops []Stop, loop bool, graph *Graph, byTime bool, snapM float64, fallback bool, a Assumptions, speeds *Speeds) Preview {
 	var p Preview
 	n := len(stops)
 	legs := n - 1
@@ -94,6 +98,12 @@ func Build(stops []Stop, loop bool, graph *Graph, byTime bool, snapM float64, fa
 		if fallback && leg.Method == MethodNone {
 			leg = buildLeg(stops, i, (i+1)%n, nil, false, snapM, a)
 			leg.Problem = "not_driven_yet"
+		}
+		if leg.Method == MethodRoad && a.AverageSpeedKmh == nil {
+			way := Way{Road: true, LengthM: *leg.LengthM, Path: leg.Coordinates}
+			if way.clock(speeds, Who{}); way.Seconds != nil {
+				leg.Seconds, leg.Measured = way.Seconds, &way.Measured
+			}
 		}
 		p.Legs = append(p.Legs, leg)
 	}

@@ -23,6 +23,7 @@ func showError(err error) { fmt.Fprintln(os.Stderr, "Error:", err) }
 func show(ctx context.Context, o *options) error {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	o.engine.Say = func(text string) { fmt.Println("SAY", text) } // tests make no sound
 	engine, err := runner.Open(o.engine)
 	if err != nil {
 		return err

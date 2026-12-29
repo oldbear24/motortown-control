@@ -209,7 +209,7 @@ func (s *Service) createCompany(e *core.RequestEvent) error {
 
 // bulkTables are emptied with plain SQL before a company is deleted. Cascading through
 // hundreds of thousands of sample records one by one would block the single writer.
-var bulkTables = []string{"telemetry_samples", "trip_breadcrumbs", "driven_roads"}
+var bulkTables = []string{"telemetry_samples", "trip_breadcrumbs", "driven_roads", "road_speeds", "road_problems"}
 
 func (s *Service) deleteCompany(e *core.RequestEvent) error {
 	id := e.Request.PathValue("id")
@@ -246,7 +246,7 @@ func (s *Service) deleteCompany(e *core.RequestEvent) error {
 // exportTables lists what belongs to a data export. Credentials, codes, invitations and
 // integration secrets are deliberately absent.
 var exportTables = []string{"vehicles", "routes", "route_stops", "map_points", "game_servers", "worlds", "vehicle_links", "sessions", "trips",
-	"trip_breadcrumbs", "orders", "handlings", "challenges", "challenge_runs", "audit_events"}
+	"trip_breadcrumbs", "orders", "handlings", "challenges", "challenge_runs", "ledger", "goals", "badges", "race_tracks", "race_laps", "audit_events"}
 
 func (s *Service) exportCompany(e *core.RequestEvent) error {
 	id := e.Request.PathValue("id")

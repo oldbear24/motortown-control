@@ -14,6 +14,7 @@ import (
 
 	"github.com/oldbear24/motortown-control/internal/agent/config"
 	"github.com/oldbear24/motortown-control/internal/agent/runner"
+	"github.com/oldbear24/motortown-control/internal/agent/speech"
 	"github.com/oldbear24/motortown-control/internal/agent/store"
 	"github.com/oldbear24/motortown-control/internal/agent/tray"
 	"github.com/oldbear24/motortown-control/internal/agent/update"
@@ -86,6 +87,17 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 			return ask(r.Context(), in)
 		})
 	}
+	post("/voice/test", func(*http.Request) (any, error) { e.TestVoice(); return nil, nil })
+	post("/voice/mode", func(r *http.Request) (any, error) {
+		var in struct {
+			Mode string `json:"mode"`
+		}
+		if err := decode(r, &in); err != nil {
+			return nil, err
+		}
+		return nil, e.SetGuideMode(in.Mode)
+	})
+	get("/voice", func(*http.Request) (any, error) { return speech.Info(), nil })
 	post("/connect", h.connect)
 	post("/connect/cancel", func(*http.Request) (any, error) { e.CancelConnect(); return nil, nil })
 	post("/disconnect", func(r *http.Request) (any, error) {
@@ -174,7 +186,7 @@ func (h *Handler) state(*http.Request) (any, error) {
 		"update": updates,
 		"status": h.Engine.Status(), "connected": cfg.Connected(), "lastServer": cfg.LastServer,
 		"unsentTrips": h.Engine.Store.Unsent(), "waitingForBrowser": waiting, "connectProblem": Sentence(problem),
-		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autoUpdate": cfg.AutoUpdate, "sound": cfg.Sound, "autostart": autostart, "autostartAvailable": tray.Available},
+		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autoUpdate": cfg.AutoUpdate, "sound": cfg.Sound, "voice": cfg.Voice, "autostart": autostart, "autostartAvailable": tray.Available},
 	}, nil
 }
 
@@ -220,6 +232,7 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		Autostart  *bool   `json:"autostart"`
 		AutoUpdate *bool   `json:"autoUpdate"`
 		Sound      *bool   `json:"sound"`
+		Voice      *bool   `json:"voice"`
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -236,6 +249,9 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		}
 		if in.Sound != nil {
 			c.Sound = *in.Sound
+		}
+		if in.Voice != nil {
+			c.Voice = *in.Voice
 		}
 		if in.AutoUpdate != nil {
 			c.AutoUpdate = *in.AutoUpdate

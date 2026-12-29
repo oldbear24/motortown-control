@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -28,6 +29,7 @@ type Rank struct {
 	DeliveredKg   float64  `json:"deliveredKg"`
 	Deliveries    int      `json:"deliveries"`
 	Jobs          int      `json:"jobs"`
+	Earned        *float64 `json:"earned"` // nil: no visible balance
 	FuelUsedL     float64  `json:"fuelUsedL"`
 	FuelPer100Km  *float64 `json:"fuelPer100Km"`
 	FuelPer100Tkm *float64 `json:"fuelPer100Tkm"` // litres for 100 tonne-kilometres
@@ -121,6 +123,14 @@ func Ranking(app core.App, company string, from, to time.Time) ([]*Rank, error) 
 	for _, s := range sums {
 		of(s.Driver).Jobs = s.N
 	}
+	sums = nil
+	if err := app.DB().NewQuery(`SELECT [[driver]], COUNT(*) AS n, COALESCE(SUM(CASE WHEN [[kind]] IN ('delivery', 'income') THEN [[amount]] END), 0) AS kg FROM {{ledger}}
+		WHERE [[company]] = {:c} AND [[at]] >= {:from} AND [[at]] < {:to} GROUP BY [[driver]]`).Bind(params).All(&sums); err != nil {
+		return nil, err
+	}
+	for _, s := range sums {
+		of(s.Driver).Earned = &s.Kg
+	}
 	out := make([]*Rank, 0, len(ranks))
 	for _, r := range ranks {
 		r.finish()
@@ -211,4 +221,17 @@ func Summary(app core.App, company *core.Record, from, to time.Time) (string, er
 	best("Calmest driving", "hard moments per 100 km", func(r *Rank) *float64 { return r.HardPer100Km })
 	best("Least fuel", "L per 100 km", func(r *Rank) *float64 { return r.FuelPer100Km })
 	return b.String(), nil
+}
+
+// Thousands writes a number with separators, such as 5,000.
+func Thousands(v float64) string {
+	s := strconv.FormatFloat(v, 'f', -1, 64)
+	whole, part, _ := strings.Cut(s, ".")
+	for i := len(whole) - 3; i > 0; i -= 3 {
+		whole = whole[:i] + "," + whole[i:]
+	}
+	if part != "" {
+		return whole + "." + part
+	}
+	return whole
 }

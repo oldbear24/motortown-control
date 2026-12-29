@@ -856,7 +856,7 @@ func TestUpgradeDrawsExistingDrives(t *testing.T) {
 	f := populate(e, owner, "Org")
 	e.Must(204, "PATCH", api+"/trips/"+f.ids["trips"], owner.Token, map[string]any{"earnings": 700})
 	migrations := core.NewMigrationsRunner(e.App, core.AppMigrations)
-	if _, err := migrations.Down(6); err != nil { // back to version 0.1.0
+	if _, err := migrations.Down(7); err != nil { // back to version 0.1.0
 		t.Fatal(err)
 	}
 	if _, err := e.App.FindCollectionByNameOrId("driven_roads"); err == nil {
@@ -870,7 +870,7 @@ func TestUpgradeDrawsExistingDrives(t *testing.T) {
 		t.Fatalf("%d pieces", n)
 	}
 	r := e.Must(200, "GET", records("trips"), owner.Token, nil)
-	if total(t, r) != 1 || !strings.Contains(r.Raw, `"earnings":700`) || !strings.Contains(r.Raw, `"vehicle":"`+f.ids["vehicles"]+`"`) || !strings.Contains(r.Raw, f.ids["trips"]) {
+	if total(t, r) != 2 || !strings.Contains(r.Raw, `"earnings":700`) || !strings.Contains(r.Raw, `"vehicle":"`+f.ids["vehicles"]+`"`) || !strings.Contains(r.Raw, f.ids["trips"]) {
 		t.Fatalf("the trip changed: %s", r.Raw)
 	}
 }
@@ -882,7 +882,7 @@ func TestUpgradeKeepsVehicleLinks(t *testing.T) {
 	owner := e.User("owner")
 	f := populate(e, owner, "Org")
 	migrations := core.NewMigrationsRunner(e.App, core.AppMigrations)
-	if _, err := migrations.Down(2); err != nil { // back to version 0.3.0
+	if _, err := migrations.Down(3); err != nil { // back to version 0.3.0
 		t.Fatal(err)
 	}
 	v, err := e.App.FindRecordById("vehicles", f.ids["vehicles"])

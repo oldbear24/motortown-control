@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
@@ -47,8 +48,10 @@ func populate(e *testutil.Env, owner testutil.User, name string) fixtureData {
 	e.Must(201, "POST", api+"/invitations", owner.Token, map[string]any{"company": f.company, "role": "viewer", "maxUses": 1})
 	f.ids["worlds"] = e.Must(201, "POST", api+"/worlds/import?company="+f.company, owner.Token, worldFile(e.T, smallWorld("Island"))).JSON["id"].(string)
 	f.ids["challenges"] = e.Must(201, "POST", api+"/challenges", owner.Token, challenge(f.company, nil)).JSON["id"].(string)
+	f.ids["goals"] = e.Must(201, "POST", api+"/goals", owner.Token, map[string]any{"company": f.company, "measure": "jobs", "target": 1, "period": "week"}).JSON["id"].(string)
 	f.agent = e.Pair(f.company, owner)
-	drive := testutil.Batch("session-0001", 1, 1, 60, time.Now(), protocol.SourceNativeUDP)
+	e.Must(200, "POST", api+"/agents/telemetry", f.agent.Token, laps("session-0000", 1, time.Now().Add(-10*time.Minute), 25))
+	drive := testutil.Batch("session-0001", 2, 1, 60, time.Now(), protocol.SourceNativeUDP)
 	for i := range drive.Samples {
 		drive.Samples[i].VehicleRef.GameID = "-6"
 		drive.Samples[i].CargoWeightKg = protocol.Ptr(0.0)
@@ -58,22 +61,34 @@ func populate(e *testutil.Env, owner testutil.User, name string) fixtureData {
 		if i > 2 {
 			drive.Samples[i].CargoWeightKg = protocol.Ptr(500.0)
 		}
+		drive.Samples[i].MoneyBalance = protocol.Ptr(int64(1000 - i/30*50))
 	}
 	e.Must(201, "POST", api+"/orders", owner.Token, map[string]any{"company": f.company, "orders": []any{order(nil)}})
 	e.Must(200, "POST", api+"/agents/telemetry", f.agent.Token, drive)
 	e.Jobs.Rollup(time.Now().UTC())
-	session, err := e.App.FindFirstRecordByData("sessions", "company", f.company)
+	session, err := e.App.FindFirstRecordByFilter("sessions", "company = {:c} && agentSessionId = 'session-0001'", dbx.Params{"c": f.company})
 	if err != nil {
 		e.T.Fatal(err)
 	}
+	badges, _ := e.App.FindCollectionByNameOrId("badges")
+	badge := core.NewRecord(badges)
+	badge.Load(map[string]any{"company": f.company, "user": owner.ID, "badge": "distance", "level": 1, "at": time.Now().UTC()})
+	if err := e.App.Save(badge); err != nil {
+		e.T.Fatal(err)
+	}
 	e.Must(200, "POST", api+"/sessions/"+session.Id+"/vehicle", owner.Token, map[string]any{"vehicleId": f.ids["vehicles"], "remember": true})
-	for _, c := range []string{"memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops", "vehicle_links", "orders", "handlings", "challenge_runs"} {
+	for _, c := range []string{"memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops", "vehicle_links", "orders", "handlings", "challenge_runs", "ledger", "badges", "race_tracks", "race_laps"} {
 		r, err := e.App.FindFirstRecordByData(c, "company", f.company)
 		if err != nil {
 			e.T.Fatalf("no %s record: %v", c, err)
 		}
 		f.ids[c] = r.Id
 	}
+	trip, err := e.App.FindFirstRecordByData("trips", "session", session.Id) // the other session is a race
+	if err != nil {
+		e.T.Fatal(err)
+	}
+	f.ids["sessions"], f.ids["trips"] = session.Id, trip.Id
 	return f
 }
 
@@ -157,6 +172,15 @@ func TestNoCrossTenantAccess(t *testing.T) {
 		{"POST", "/orders/" + mine.ids["orders"] + "/take", nil},
 		{"DELETE", "/orders/" + mine.ids["orders"], nil},
 		{"GET", "/earnings?company=" + mine.company + span, nil},
+		{"GET", "/accounts?company=" + mine.company + span, nil},
+		{"GET", "/map/problems?kind=hot&company=" + mine.company + span, nil},
+		{"GET", "/goals?company=" + mine.company, nil},
+		{"POST", "/goals", map[string]any{"company": mine.company, "measure": "jobs", "target": 1, "period": "week"}},
+		{"DELETE", "/goals/" + mine.ids["goals"], nil},
+		{"GET", "/badges?company=" + mine.company, nil},
+		{"PATCH", "/race-tracks/" + mine.ids["race_tracks"], map[string]any{"name": "x"}},
+		{"GET", "/laps/" + mine.ids["race_laps"] + "/trace", nil},
+		{"GET", "/laps/" + mine.ids["challenge_runs"] + "/trace", nil},
 		{"POST", "/navigation", map[string]any{"company": mine.company, "from": map[string]any{"x": 0, "y": 0}, "nearest": "fuel"}},
 		{"POST", "/routes/distances", map[string]any{"company": mine.company, "pairs": []any{}}},
 		{"POST", "/challenges", challenge(mine.company, nil)},
@@ -190,7 +214,7 @@ func TestSecretsAreNeverReadable(t *testing.T) {
 	e := testutil.New(t, nil)
 	owner := e.User("owner")
 	f := populate(e, owner, "Org")
-	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs", "driven_roads", "push_subscriptions", "server_keys"} {
+	for _, c := range []string{"agent_credentials", "pairing_codes", "integration_configs", "telemetry_samples", "trip_breadcrumbs", "driven_roads", "push_subscriptions", "server_keys", "road_speeds", "road_problems"} {
 		if r := e.Call("GET", records(c), owner.Token, nil); r.Status != 403 {
 			t.Errorf("%s is readable by an owner: %d", c, r.Status)
 		}
@@ -243,6 +267,13 @@ func TestRoles(t *testing.T) {
 		{"write handling directly", "PATCH", records("handlings") + "/" + f.ids["handlings"], map[string]any{"kg": 1}, map[string]int{"owner": 403, "viewer": 403}},
 		{"create challenge", "POST", api + "/challenges", challenge(f.company, nil), map[string]int{"owner": 201, "admin": 201, "dispatcher": 201, "viewer": 201}},
 		{"write time directly", "POST", records("challenge_runs"), map[string]any{"company": f.company, "challenge": f.ids["challenges"], "seconds": 1}, map[string]int{"owner": 403, "viewer": 403}},
+		{"create goal", "POST", api + "/goals", map[string]any{"company": f.company, "measure": "jobs", "target": 1, "period": "week"}, map[string]int{"owner": 201, "admin": 201, "dispatcher": 201, "viewer": 403}},
+		{"write goal directly", "PATCH", records("goals") + "/" + f.ids["goals"], map[string]any{"target": 2}, map[string]int{"owner": 403, "viewer": 403}},
+		{"delete goal", "DELETE", api + "/goals/" + f.ids["goals"], nil, map[string]int{"viewer": 403}},
+		{"give a badge", "POST", records("badges"), map[string]any{"company": f.company, "user": viewer.ID, "badge": "distance", "level": 4}, map[string]int{"owner": 403, "viewer": 403}},
+		{"write ledger directly", "PATCH", records("ledger") + "/" + f.ids["ledger"], map[string]any{"amount": 1}, map[string]int{"owner": 403, "viewer": 403}},
+		{"write lap directly", "PATCH", records("race_laps") + "/" + f.ids["race_laps"], map[string]any{"seconds": 1}, map[string]int{"owner": 403, "viewer": 403}},
+		{"rename track", "PATCH", api + "/race-tracks/" + f.ids["race_tracks"], map[string]any{"name": "Oval"}, map[string]int{"owner": 204, "admin": 204, "dispatcher": 204, "viewer": 403}},
 		{"delete challenge of others", "DELETE", api + "/challenges/" + f.ids["challenges"], nil, map[string]int{"viewer": 403}},
 		{"import world", "POST", api + "/worlds/import?company=" + f.company, worldFile(t, smallWorld("New")), map[string]int{"owner": 201, "admin": 201, "dispatcher": 403, "viewer": 403}},
 		{"read world", "GET", records("worlds") + "/" + f.ids["worlds"], nil, map[string]int{"owner": 200, "admin": 200, "dispatcher": 200, "viewer": 200}},
@@ -337,7 +368,7 @@ func TestRealtimeIsolationAndSharedMap(t *testing.T) {
 	e.Company(outsider, "Other", false)
 	e.Join(company, owner, friend, "viewer")
 	agent := e.Pair(company, friend)
-	topics := []string{"live_vehicle_states/*", "agents/*", "trips/*", "memberships/*", "challenges/*", "challenge_runs/*"}
+	topics := []string{"live_vehicle_states/*", "agents/*", "trips/*", "memberships/*", "challenges/*", "challenge_runs/*", "ledger/*", "race_laps/*", "goals/*", "badges/*"}
 	ownerEvents := subscribe(t, e, owner.Token, topics...)
 	outsiderEvents, guestEvents := subscribe(t, e, outsider.Token, topics...), subscribe(t, e, "", topics...)
 	agentEvents := subscribe(t, e, agent.Token, topics...)

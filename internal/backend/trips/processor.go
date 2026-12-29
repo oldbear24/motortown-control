@@ -11,6 +11,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/types"
 
 	"github.com/oldbear24/motortown-control/internal/backend/challenges"
+	"github.com/oldbear24/motortown-control/internal/backend/races"
 	"github.com/oldbear24/motortown-control/internal/shared/drive"
 )
 
@@ -110,6 +111,12 @@ func (p *Processor) process(session *core.Record) error {
 		}
 	}
 	handlings := drive.Handlings(cargo, open)
+	money := pts
+	if from == 0 {
+		money = drive.Rejoin(p.before(session), pts)
+	}
+	ledger := drive.Ledger(money, open)
+	laps := drive.Laps(pts, open)
 	first := from
 	if len(pts) > 0 {
 		first = pts[0].Seq
@@ -174,6 +181,12 @@ func (p *Processor) process(session *core.Record) error {
 		if records, err = challenges.Detect(tx, current, pts); err != nil {
 			return err
 		}
+		if err := saveLedger(tx, current, ledger, first); err != nil {
+			return err
+		}
+		if err := races.Save(tx, current, laps); err != nil {
+			return err
+		}
 		// Samples that arrived while calculating leave the session dirty.
 		_, err = tx.DB().Update("sessions", dbx.Params{"dirty": false, "rebuild": false},
 			dbx.HashExp{"id": session.Id, "sampleCount": session.GetInt("sampleCount"), "endedAt": session.GetString("endedAt")}).Execute()
@@ -224,6 +237,11 @@ func saveTrip(tx core.App, session, r *core.Record, index int, t drive.Trip, pts
 	})
 	if err := tx.Save(r); err != nil {
 		return err
+	}
+	if !t.Active {
+		if err := saveProblems(tx, r, pts[t.First:t.Last+1]); err != nil {
+			return err
+		}
 	}
 	if rebuild {
 		if _, err := tx.DB().Delete("trip_breadcrumbs", dbx.HashExp{"trip": r.Id}).Execute(); err != nil {

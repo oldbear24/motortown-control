@@ -20,6 +20,7 @@ import (
 
 	"github.com/oldbear24/motortown-control/internal/agent/diagnostics"
 	"github.com/oldbear24/motortown-control/internal/agent/runner"
+	"github.com/oldbear24/motortown-control/internal/agent/speech"
 	"github.com/oldbear24/motortown-control/internal/agent/tray"
 	"github.com/oldbear24/motortown-control/internal/agent/ui"
 )
@@ -83,7 +84,7 @@ func show(ctx context.Context, o *options) error {
 			icon.Update(s)
 		}
 	}
-	o.engine.Beep = tray.Beep
+	o.engine.Beep, o.engine.Say = tray.Beep, speech.Say
 	engine, err := runner.Open(o.engine)
 	running := errors.Is(err, runner.ErrRunning)
 	if err != nil && !running {

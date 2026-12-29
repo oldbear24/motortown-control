@@ -120,7 +120,7 @@ func TestParseGraphRejects(t *testing.T) {
 
 func TestStraightLineIsNeverARoad(t *testing.T) {
 	stops := []Stop{{X: 0, Y: 0}, {X: 3000, Y: 4000, DwellSeconds: 60}}
-	p := Build(stops, false, nil, false, 75, false, Assumptions{})
+	p := Build(stops, false, nil, false, 75, false, Assumptions{}, nil)
 	if p.RoadRoute || p.Legs[0].Method != MethodStraight || *p.LengthM != 5000 {
 		t.Fatalf("%+v", p)
 	}
@@ -131,11 +131,11 @@ func TestStraightLineIsNeverARoad(t *testing.T) {
 
 func TestDisconnectedAndDistantStops(t *testing.T) {
 	g := graph(t, square)
-	p := Build([]Stop{{X: 1, Y: 1}, {X: 900, Y: 900}}, false, g, false, 75, false, Assumptions{AverageSpeedKmh: f(50)})
+	p := Build([]Stop{{X: 1, Y: 1}, {X: 900, Y: 900}}, false, g, false, 75, false, Assumptions{AverageSpeedKmh: f(50)}, nil)
 	if p.RoadRoute || p.LengthM != nil || p.TravelS != nil || p.Legs[0].Problem != "no_road_connection" || p.Legs[0].Coordinates != nil {
 		t.Fatalf("%+v", p)
 	}
-	p = Build([]Stop{{X: 1, Y: 1}, {X: 400, Y: 400}}, false, g, false, 75, false, Assumptions{})
+	p = Build([]Stop{{X: 1, Y: 1}, {X: 400, Y: 400}}, false, g, false, 75, false, Assumptions{}, nil)
 	if p.Legs[0].Problem != "stop_too_far_from_road" || *p.Legs[0].SnapToM < 300 {
 		t.Fatalf("%+v", p.Legs[0])
 	}
@@ -144,7 +144,7 @@ func TestDisconnectedAndDistantStops(t *testing.T) {
 func TestLoopAndProfit(t *testing.T) {
 	g := graph(t, square)
 	stops := []Stop{{X: 0, Y: 0, DwellSeconds: 60}, {X: 100, Y: 100, DwellSeconds: 120}}
-	p := Build(stops, true, g, true, 75, false, Assumptions{LoadingMinutes: f(5), TurnaroundMinutes: f(1), RevenuePerCycle: f(1000), CostPerHour: f(500)})
+	p := Build(stops, true, g, true, 75, false, Assumptions{LoadingMinutes: f(5), TurnaroundMinutes: f(1), RevenuePerCycle: f(1000), CostPerHour: f(500)}, nil)
 	if len(p.Legs) != 2 || !p.RoadRoute || *p.LengthM != 400 {
 		t.Fatalf("%+v", p)
 	}
@@ -152,7 +152,7 @@ func TestLoopAndProfit(t *testing.T) {
 	if math.Abs(*p.CycleMinutes-cycle) > 1e-9 || math.Abs(*p.GrossPerHour-60000/cycle) > 1e-6 || math.Abs(*p.NetPerHour-(60000/cycle-500)) > 1e-6 {
 		t.Fatalf("cycle %v gross %v net %v", *p.CycleMinutes, *p.GrossPerHour, *p.NetPerHour)
 	}
-	p = Build(stops, true, g, true, 75, false, Assumptions{RevenuePerCycle: f(1000)})
+	p = Build(stops, true, g, true, 75, false, Assumptions{RevenuePerCycle: f(1000)}, nil)
 	if p.NetPerHour != nil {
 		t.Fatal("net earnings need a cost")
 	}
@@ -247,11 +247,11 @@ func TestNetworkOfDrivenRoads(t *testing.T) {
 		t.Error("two separate networks are connected")
 	}
 	stops := []Stop{{X: 0, Y: 0}, {X: 1000, Y: 0}, {X: 500, Y: 3000}}
-	p := Build(stops, false, g, false, 200, true, Assumptions{})
+	p := Build(stops, false, g, false, 200, true, Assumptions{}, nil)
 	if p.RoadRoute || p.Legs[0].Method != MethodRoad || p.Legs[1].Method != MethodStraight || p.Legs[1].Problem != "not_driven_yet" || p.LengthM == nil {
 		t.Fatalf("%+v", p)
 	}
-	if p := Build(stops, false, g, false, 200, false, Assumptions{}); p.LengthM != nil {
+	if p := Build(stops, false, g, false, 200, false, Assumptions{}, nil); p.LengthM != nil {
 		t.Fatal("without fallback, a missing road must stay visible")
 	}
 }

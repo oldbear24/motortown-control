@@ -12,6 +12,7 @@ import (
 
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 	"github.com/oldbear24/motortown-control/internal/backend/pairing"
+	"github.com/oldbear24/motortown-control/internal/shared/units"
 )
 
 const (
@@ -39,6 +40,32 @@ type Way struct {
 	Road    bool         `json:"road"`
 	Path    [][2]float64 `json:"path"`
 	Turns   []Turn       `json:"turns"`
+	// Seconds is how long earlier drives took on these roads. It is nil when too little has
+	// been driven. Times are the seconds at every point of the path.
+	Seconds *float64  `json:"seconds"`
+	Times   []float64 `json:"times,omitempty"`
+	// Measured is the part of the way, from 0 to 1, on which somebody has driven before.
+	Measured float64 `json:"measured"`
+}
+
+// clock adds the time that the way takes. A straight line is no way, so it has no time.
+func (w *Way) clock(s *Speeds, who Who) {
+	if !w.Road {
+		return
+	}
+	if times, known := s.Along(w.Path, who); times != nil {
+		// The length of a road can be longer than its drawn line.
+		drawn := 0.0
+		for i := 1; i < len(w.Path); i++ {
+			drawn += math.Hypot(w.Path[i][0]-w.Path[i-1][0], w.Path[i][1]-w.Path[i-1][1])
+		}
+		if drawn > 0 && w.LengthM > drawn {
+			for i := range times {
+				times[i] = units.Round(times[i]*w.LengthM/drawn, 1)
+			}
+		}
+		w.Seconds, w.Times, w.Measured = &times[len(times)-1], times, known
+	}
 }
 
 // Turns lists where a path leaves the direction of its road.
@@ -149,6 +176,19 @@ func placesOf(app core.App, company, kind string) []Stop {
 	return out
 }
 
+// PlaceNear returns the name of the closest place of one of the kinds, or "" when none is
+// near enough.
+func PlaceNear(app core.App, company string, x, y, within float64, kinds ...string) (name string) {
+	for _, kind := range kinds {
+		for _, p := range placesOf(app, company, kind) {
+			if d := math.Hypot(p.X-x, p.Y-y); d <= within {
+				within, name = d, p.Label
+			}
+		}
+	}
+	return name
+}
+
 // nearest finds the place with the shortest way, which is often not the one that is
 // closest in a straight line.
 func nearest(graphs []*Graph, from Stop, places []Stop) *Way {
@@ -173,11 +213,13 @@ type navigation struct {
 	// To is the destination, or Nearest the kind of the wanted place.
 	To      *Stop  `json:"to"`
 	Nearest string `json:"nearest"`
+	// Driver is whose drives say how long it takes. Empty means the person who asks.
+	Driver string `json:"driver"`
 }
 
 // navigate calculates a way. The position is only used for the answer and never stored,
 // because the driver may hide it.
-func navigate(e *core.RequestEvent, company string, in *navigation) error {
+func navigate(e *core.RequestEvent, company, driver string, in *navigation) error {
 	stops := []Stop{in.From}
 	if in.To != nil {
 		stops = append(stops, *in.To)
@@ -199,27 +241,45 @@ func navigate(e *core.RequestEvent, company string, in *navigation) error {
 	} else {
 		way = nearest(graphs, in.From, placesOf(e.App, company, in.Nearest))
 	}
+	if way != nil {
+		speeds, err := loadSpeeds(e.App, company)
+		if err != nil {
+			return err
+		}
+		way.clock(speeds, whoDrives(e.App, company, driver))
+	}
 	return e.JSON(http.StatusOK, map[string]any{"way": way})
 }
 
 // result is one measured distance.
 type result struct {
-	M    float64 `json:"m"`
-	Road bool    `json:"road"`
+	M        float64  `json:"m"`
+	Road     bool     `json:"road"`
+	Seconds  *float64 `json:"seconds"` // nil when it is not known
+	Measured float64  `json:"measured"`
 }
 
 const maxPairs = 100
 
 // measure measures several distances at once: by imported roads, else by driven ones,
 // else in a straight line.
-func measure(e *core.RequestEvent, company string, pairs [][4]float64) error {
+func measure(e *core.RequestEvent, company, driver string, in *pairsInput) error {
+	pairs := in.Pairs
 	if len(pairs) > maxPairs {
 		return kit.BadRequest("At most 100 distances can be measured at once.")
+	}
+	if len(in.Loaded) > 0 && len(in.Loaded) != len(pairs) {
+		return kit.BadRequest("Say for every distance whether the vehicle is loaded, or for none.")
 	}
 	graphs, err := networks(e.App, company)
 	if err != nil {
 		return err
 	}
+	speeds, err := loadSpeeds(e.App, company)
+	if err != nil {
+		return err
+	}
+	who := whoDrives(e.App, company, driver)
 	out := make([]result, len(pairs))
 	for i, p := range pairs {
 		stops := []Stop{{X: p[0], Y: p[1]}, {X: p[2], Y: p[3]}}
@@ -227,7 +287,14 @@ func measure(e *core.RequestEvent, company string, pairs [][4]float64) error {
 			return err
 		}
 		w := lead(graphs, stops[0], stops[1])
-		out[i] = result{w.LengthM, w.Road}
+		if len(in.Loaded) > 0 {
+			who.Load = WithoutCargo
+			if in.Loaded[i] {
+				who.Load = WithCargo
+			}
+		}
+		w.clock(speeds, who)
+		out[i] = result{w.LengthM, w.Road, w.Seconds, w.Measured}
 	}
 	return e.JSON(http.StatusOK, map[string]any{"distances": out})
 }
@@ -235,6 +302,9 @@ func measure(e *core.RequestEvent, company string, pairs [][4]float64) error {
 type pairsInput struct {
 	Company string       `json:"company"`
 	Pairs   [][4]float64 `json:"pairs"` // x1, y1, x2, y2
+	// Loaded says for every pair whether the vehicle carries cargo there. Without it, the
+	// current load counts.
+	Loaded []bool `json:"loaded"`
 }
 
 func registerNavigation(se *core.ServeEvent, agents *pairing.Service, limit *kit.Limiter) {
@@ -251,7 +321,11 @@ func registerNavigation(se *core.ServeEvent, agents *pairing.Service, limit *kit
 		if !limit.Allow(user.Id) {
 			return kit.ErrRateLimited
 		}
-		return navigate(e, in.Company, &in)
+		driver := user.Id
+		if in.Driver != "" {
+			driver = in.Driver // a second screen may show another member
+		}
+		return navigate(e, in.Company, driver, &in)
 	})).BindFunc(kit.NoActivityLog())
 	g.POST("/routes/distances", kit.Handle(func(e *core.RequestEvent) error {
 		var in pairsInput
@@ -265,10 +339,10 @@ func registerNavigation(se *core.ServeEvent, agents *pairing.Service, limit *kit
 		if !limit.Allow(user.Id) {
 			return kit.ErrRateLimited
 		}
-		return measure(e, in.Company, in.Pairs)
+		return measure(e, in.Company, user.Id, &in)
 	})).BindFunc(kit.NoActivityLog())
 	// The Windows app asks for its user. The organization follows from its access.
-	agent := func(f func(e *core.RequestEvent, company string) error) func(*core.RequestEvent) error {
+	agent := func(f func(e *core.RequestEvent, company, driver string) error) func(*core.RequestEvent) error {
 		return kit.Handle(func(e *core.RequestEvent) error {
 			a, err := agents.Authenticate(e)
 			if err != nil {
@@ -277,21 +351,21 @@ func registerNavigation(se *core.ServeEvent, agents *pairing.Service, limit *kit
 			if !limit.Allow(a.Record.Id) {
 				return kit.ErrRateLimited
 			}
-			return f(e, a.Company.Id)
+			return f(e, a.Company.Id, a.Record.GetString("registeredBy"))
 		})
 	}
-	g.POST("/agents/navigation", agent(func(e *core.RequestEvent, company string) error {
+	g.POST("/agents/navigation", agent(func(e *core.RequestEvent, company, driver string) error {
 		var in navigation
 		if err := kit.Decode(e, bodyLimit, &in); err != nil {
 			return err
 		}
-		return navigate(e, company, &in)
+		return navigate(e, company, driver, &in)
 	})).BindFunc(kit.NoActivityLog())
-	g.POST("/agents/distances", agent(func(e *core.RequestEvent, company string) error {
+	g.POST("/agents/distances", agent(func(e *core.RequestEvent, company, driver string) error {
 		var in pairsInput
 		if err := kit.Decode(e, bodyLimit, &in); err != nil {
 			return err
 		}
-		return measure(e, company, in.Pairs)
+		return measure(e, company, driver, &in)
 	})).BindFunc(kit.NoActivityLog())
 }

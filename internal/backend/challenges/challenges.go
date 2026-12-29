@@ -117,6 +117,7 @@ func remove(e *core.RequestEvent) error {
 
 // Time is one row of a leaderboard.
 type Time struct {
+	ID       string         `db:"id" json:"id"` // for the driven way
 	Driver   string         `db:"driver" json:"driver"`
 	Session  string         `db:"session" json:"session"`
 	Model    string         `db:"model" json:"model"`
@@ -130,7 +131,7 @@ type Time struct {
 // row with the minimum.
 func best(app core.App, challenge string) ([]Time, error) {
 	out := []Time{}
-	err := app.DB().NewQuery(`SELECT [[driver]], [[session]], [[model]], [[startedAt]], MIN([[seconds]]) AS seconds, [[lengthM]], COUNT(*) AS attempts
+	err := app.DB().NewQuery(`SELECT [[id]], [[driver]], [[session]], [[model]], [[startedAt]], MIN([[seconds]]) AS seconds, [[lengthM]], COUNT(*) AS attempts
 		FROM {{challenge_runs}} WHERE [[challenge]] = {:c} AND [[driver]] != '' GROUP BY [[driver]] ORDER BY seconds, [[startedAt]]`).Bind(dbx.Params{"c": challenge}).All(&out)
 	return out, err
 }
@@ -145,7 +146,7 @@ func times(e *core.RequestEvent) error {
 		return err
 	}
 	last := []Time{}
-	if err := e.App.DB().NewQuery(`SELECT [[driver]], [[session]], [[model]], [[startedAt]], [[seconds]], [[lengthM]], 0 AS attempts FROM {{challenge_runs}}
+	if err := e.App.DB().NewQuery(`SELECT [[id]], [[driver]], [[session]], [[model]], [[startedAt]], [[seconds]], [[lengthM]], 0 AS attempts FROM {{challenge_runs}}
 		WHERE [[challenge]] = {:c} ORDER BY [[startedAt]] DESC LIMIT {:n}`).Bind(dbx.Params{"c": r.Id, "n": recent}).All(&last); err != nil {
 		return err
 	}
@@ -178,9 +179,15 @@ func Detect(tx core.App, session *core.Record, pts []drive.Point) ([]Record, err
 		}
 		for _, run := range Runs(pts, c) {
 			key := dbx.HashExp{"challenge": r.Id, "session": session.Id, "sequence": run.Seq}
-			if n, err := tx.CountRecords("challenge_runs", key); err != nil {
+			if known, err := tx.FindAllRecords("challenge_runs", key); err != nil {
 				return nil, err
-			} else if n > 0 {
+			} else if len(known) > 0 {
+				if raw := known[0].GetString("trace"); raw == "" || raw == "null" { // from before version 0.6.0
+					known[0].Set("trace", run.Trace)
+					if err := tx.Save(known[0]); err != nil {
+						return nil, err
+					}
+				}
 				continue
 			}
 			before, err := best(tx, r.Id)
@@ -193,7 +200,7 @@ func Detect(tx core.App, session *core.Record, pts []drive.Point) ([]Record, err
 			}
 			x := core.NewRecord(collection)
 			x.Load(map[string]any{"company": session.GetString("company"), "challenge": r.Id, "session": session.Id, "driver": session.GetString("driver"), "sequence": run.Seq,
-				"model": ref.Name, "startedAt": run.At, "seconds": run.Seconds, "lengthM": run.LengthM, "maxSpeedKmh": run.MaxSpeedKmh})
+				"model": ref.Name, "startedAt": run.At, "seconds": run.Seconds, "lengthM": run.LengthM, "maxSpeedKmh": run.MaxSpeedKmh, "trace": run.Trace})
 			if err := tx.Save(x); err != nil {
 				return nil, err
 			}

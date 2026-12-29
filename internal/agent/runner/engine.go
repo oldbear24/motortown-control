@@ -54,6 +54,7 @@ type Options struct {
 	Log         *slog.Logger
 	OnStatus    func(diagnostics.Status) // called about every two seconds
 	Beep        func()                   // plays the tone of a warning; nil is silent
+	Say         func(text string)        // reads a sentence aloud without waiting; nil is silent
 	NoReceive   bool                     // only manage the connection; Run must not be called
 }
 
@@ -90,6 +91,9 @@ type Engine struct {
 	warnings     []warn.Warning
 	warned       map[string]time.Time // last tone of each kind
 	rangeM       *float64
+	guideMode    string
+
+	pilot pilot // used by the voice loop only
 }
 
 // Open prepares everything that can fail: settings, database and UDP port.
@@ -210,6 +214,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	wg.Go(func() { every(ctx, heartbeatEvery, e.wake, e.heartbeat) })
 	wg.Go(func() { every(ctx, time.Hour, nil, e.rotate) })
 	wg.Go(func() { every(ctx, warnEvery, nil, e.warn) })
+	wg.Go(func() { every(ctx, voiceEvery, nil, e.lead) })
 	wg.Go(func() { every(ctx, mapsEvery, e.maps, e.loadMaps) })
 	wg.Go(func() { every(ctx, statusEvery, nil, func(context.Context) { e.publish(false) }) })
 	wg.Go(func() {
@@ -403,7 +408,7 @@ func (e *Engine) Idle() time.Duration {
 	return time.Since(e.packetAt)
 }
 
-// warn looks for new warnings while driving and plays a tone for each of them.
+// warn looks for new warnings while driving, and reads them aloud or plays a tone.
 func (e *Engine) warn(context.Context) {
 	l := e.Live()
 	if l.Sample == nil || time.Since(l.Sample.CapturedAt) > staleAfter || (l.Sample.Paused != nil && *l.Sample.Paused) {
@@ -419,20 +424,26 @@ func (e *Engine) warn(context.Context) {
 	list := warn.Check(l.Sample, rangeM)
 	e.mu.Lock()
 	e.warnings, e.rangeM = list, rangeM
-	fresh := false
+	var fresh []string
 	if e.warned == nil {
 		e.warned = map[string]time.Time{}
 	}
 	for _, w := range list {
 		// A value that moves around its limit must not play a tone again and again.
 		if last, ok := e.warned[w.Kind]; !ok || time.Since(last) > warnPause {
-			fresh = true
+			fresh = append(fresh, w.Message)
 			e.warned[w.Kind] = time.Now()
 		}
 	}
-	sound := e.cfg.Sound
+	sound, aloud := e.cfg.Sound, e.cfg.Voice && e.Say != nil
 	e.mu.Unlock()
-	if fresh && sound && e.Beep != nil {
+	switch {
+	case len(fresh) == 0:
+	case aloud:
+		for _, text := range fresh {
+			e.Say(text)
+		}
+	case sound && e.Beep != nil:
 		e.Beep()
 	}
 }

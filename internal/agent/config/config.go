@@ -30,6 +30,8 @@ type Config struct {
 	StoreMaxMB   int  `json:"storeMaxMb"`
 	// Sound plays a tone with a new warning.
 	Sound bool `json:"sound"`
+	// Voice reads directions and warnings aloud. It is off unless the user enables it.
+	Voice bool `json:"voice"`
 	// AutoUpdate installs newer versions of the app while it is not needed.
 	AutoUpdate bool `json:"autoUpdate"`
 	// LastServer fills the form after a disconnect.

@@ -381,7 +381,8 @@ func TestWarningsPlayOneTone(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	tones := 0
-	e, err := Open(Options{Dir: dir, Version: "1", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Beep: func() { tones++ }, NoReceive: true})
+	var spoken []string
+	e, err := Open(Options{Dir: dir, Version: "1", Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Beep: func() { tones++ }, Say: func(s string) { spoken = append(spoken, s) }, NoReceive: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,6 +418,18 @@ func TestWarningsPlayOneTone(t *testing.T) {
 	show(103, 0.95)
 	if tones != 2 {
 		t.Fatal("a tone although the sound is off")
+	}
+	if len(spoken) != 0 {
+		t.Fatalf("spoken although the voice is off: %q", spoken)
+	}
+	if err := e.Configure(func(c *config.Config) { c.Sound, c.Voice = true, true }); err != nil {
+		t.Fatal(err)
+	}
+	e.warned = nil
+	show(104, 0.1)
+	show(105, 0.1)
+	if tones != 2 || len(spoken) != 1 || spoken[0] != "The coolant is getting hot: 104 °C." {
+		t.Fatalf("%d tones, spoken: %q", tones, spoken)
 	}
 	e.mu.Lock()
 	e.packetAt = time.Now().Add(-time.Minute)
