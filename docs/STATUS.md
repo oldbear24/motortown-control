@@ -13,7 +13,7 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 | 2 – Map, fleet, routes | ✅ | |
 | 3 – Trips, analytics | ✅ | |
 | 4 – Multiplayer | 🟡 | Shared map ✅; public multiplayer run open; live AI data ⛔; dedicated server connector ⬜ |
-| 5 – Release | 🟡 | Version 0.3.0: image published, release is a draft; test on a clean Windows PC, Coolify run, one-hour load test |
+| 5 – Release | 🟡 | Version 0.4.0: image published, release is a draft; test on a clean Windows PC, Coolify run, one-hour load test |
 
 ## Requirement changes since the specification
 

@@ -2,7 +2,7 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
-## 0.4.0 – not released yet
+## 0.4.0 – 2026-12-29
 
 - **The Windows app updates itself.** It takes new versions from the server it is connected to, or from GitHub without a connection. It installs them
   only while you are not driving and the window is closed; with an open window it shows a button. Updates need the project's signature. You can turn
@@ -20,7 +20,8 @@ The application uses semantic versioning. The upload schema has its own version 
 - **Vehicle links are more exact:** the number that the game gives to owned vehicles tells two trucks of the same model apart. It is valid for one driver
   only; until now it was wrongly used for everybody. Existing links are kept for the drivers who made these drives.
 
-This version has to be downloaded by hand once more. Later ones arrive by themselves after the server has been updated.
+Update the server first. This version of the app has to be downloaded by hand once more; later ones arrive by themselves after the server has been
+updated.
 
 ## 0.3.0 – 2026-12-29
 
