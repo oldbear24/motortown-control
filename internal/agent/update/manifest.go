@@ -19,7 +19,7 @@ import (
 
 // publicKey belongs to the signing key of the release workflow. Tests build the app with
 // their own key; it cannot be changed at runtime.
-var publicKey = ""
+var publicKey = "OYAR7ck4f2gA/vlsuWWC1wOr0Nojdpcpc4Vi8v8U4YE="
 
 // Names of the files next to each other on a server or in a release.
 const (
