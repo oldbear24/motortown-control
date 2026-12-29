@@ -2,7 +2,7 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
-## 0.5.0 – not released yet
+## 0.5.0 – 2026-12-29
 
 - **Navigation** on the second screen and in the app's large gauges: the way to load and deliver your job, with the next turn, and to the nearest fuel station
   or charger. It switches to fuel by itself when the fuel gets low. It uses the roads of the world file or the driven ones.
