@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { num } from "../../lib/format";
 import { KG_PER_N, type Values, axleName, axles } from "./values";
 
-/** Bumps and curves move the weight by a tenth and more within a second. */
+/** Seconds. Bumps and curves move the weight by a tenth and more from one second to the next. */
 const READINGS = 10;
 
 interface Part {
@@ -61,11 +62,41 @@ export function weights(readings: Values[]): Weights | null {
   };
 }
 
-/** Collects the last readings while the view is open. */
+/** Collects one reading per second while the view is open. The app shows new values five times a second, the website once. */
 export function useReadings(m: Values): Values[] {
-  const [list, setList] = useState<Values[]>([]);
-  if (!m.wheels?.length || list.at(-1)?.wheels === m.wheels) return m.wheels?.length ? list : [m];
-  const next = [...list, m].slice(-READINGS);
-  setList(next); // React renders again at once, before anything is shown
-  return next;
+  const [list, setList] = useState<{ at: number; m: Values }[]>([]);
+  useEffect(() => {
+    if (!known(m)) return;
+    const now = Date.now();
+    setList((old) => {
+      const last = old.at(-1);
+      if (last && comparable(last.m, m) && now - last.at < 900) return old;
+      return [...old.filter((x) => comparable(x.m, m)), { at: now, m }].slice(-READINGS);
+    });
+  }, [m]);
+  const last = list.at(-1);
+  // After a change of the load, and before the first second is over, the current reading is all there is.
+  return useMemo(() => (last && known(m) && comparable(last.m, m) ? list.map((x) => x.m) : [m]), [list, last, m]);
+}
+
+const kg = (v: number) => `${num(v)} kg`;
+const about = (v: number) => `about ${num(Math.round(v / 10) * 10)} kg`;
+
+/** What everything weighs, as pairs of a name and a value. */
+export function weightFacts(m: Values, w: Weights | null): [string, string][] {
+  const facts: [string, string][] = [];
+  const own = m.vehicleWeightKg;
+  const count = m.trailerCount ?? 0;
+  const one = count === 1;
+  if (m.grossWeightKg != null) facts.push(["Total weight", kg(m.grossWeightKg)]);
+  if (own != null && m.cargoWeightKg != null) facts.push(["Vehicle without cargo", kg(own - m.cargoWeightKg)]);
+  if (!count || own == null) return facts;
+  if (m.grossWeightKg != null && m.trailerCargoWeightKg != null) facts.push([one ? "Trailer without cargo" : `${count} trailers without cargo`, kg(m.grossWeightKg - own - m.trailerCargoWeightKg)]);
+  const t = w?.trailers;
+  if (!t) return facts;
+  // The wheels carry what the vehicle weighs within about 3 %. A smaller difference says nothing.
+  const clear = Math.abs(t.restingKg) >= own * 0.03;
+  facts.push([clear && t.restingKg < 0 ? (one ? "Trailer lifts your vehicle by" : "Trailers lift your vehicle by") : one ? "Trailer rests on your vehicle with" : "Trailers rest on your vehicle with", clear ? about(Math.abs(t.restingKg)) : "Almost nothing"]);
+  facts.push([one ? "On the trailer's own wheels" : "On the trailers' own wheels", about(Math.max(0, clear ? t.ownKg : t.kg))]);
+  return facts;
 }

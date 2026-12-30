@@ -4,13 +4,16 @@ import { UNAVAILABLE, clock, distance, gear, lapTime, num, withUnit, words } fro
 import type { Position, VehicleRef, Wheel } from "../../types";
 import { AllValues } from "./AllValues";
 import { AxlePicture } from "./AxlePicture";
+import { Rig } from "./Rig";
 import { WeightPanel } from "./WeightPanel";
 import { CoolantMeter, LimitSign, Meter } from "./gauges";
 import type { Values } from "./values";
+import { useReadings, weightFacts, weights } from "./weight";
 
 /** The current values of one vehicle. Used by the website and by the Windows app. */
-export function Dashboard({ title, subtitle, status, m, vehicle, position, rangeM }: { title: ReactNode; subtitle: ReactNode; status: ReactNode; m: Values; vehicle?: VehicleRef | null; position?: Position | null; rangeM?: number | null }) {
+export function Dashboard({ title, subtitle, status, m, vehicle, position, rangeM, cargoName }: { title: ReactNode; subtitle: ReactNode; status: ReactNode; m: Values; vehicle?: VehicleRef | null; position?: Position | null; rangeM?: number | null; /** What the driver has loaded for a job. */ cargoName?: string | undefined }) {
   const electric = m.energyKwh != null;
+  const w = weights(useReadings(m));
   return (
     <>
       <Panel>
@@ -48,6 +51,13 @@ export function Dashboard({ title, subtitle, status, m, vehicle, position, range
           ]}
         />
       </Panel>
+      {!!m.wheels?.length && m.grossWeightKg != null && (
+        <Panel title="Vehicle and cargo">
+          <Rig m={m} vehicle={vehicle} cargoName={cargoName} />
+          <Facts rows={weightFacts(m, w)} />
+          {(m.trailerCount ?? 0) > 1 && !!m.trailerCargoWeightKg && <p className="mt-3 text-sm text-soft">The game only tells the cargo of all trailers together.</p>}
+        </Panel>
+      )}
       {(m.powerKw !== undefined || !!m.wheels?.length) && (
         <div className="grid gap-5 lg:grid-cols-2">
           <Panel title={electric ? "Motor" : "Engine"}>
@@ -82,7 +92,7 @@ export function Dashboard({ title, subtitle, status, m, vehicle, position, range
           </Panel>
         </div>
       )}
-      <WeightPanel m={m} />
+      <WeightPanel m={m} w={w} />
       {m.race && (
         <Panel title={`${words(m.race.kind)}: lap times`}>
           <Facts

@@ -70,6 +70,15 @@ window is open, you see **Restart and update** instead. Turn this off under **Co
 
 If the folder of the program is write-protected, for example below `C:\Program Files`, move the program to another folder.
 
+## Vehicle and cargo
+
+**Driving** shows your vehicle from the side with its trailers and the cargo on board; **Large gauges → Cargo** shows the same picture large. Yellow means
+loaded. The game sends the weight of the cargo, but not what it is: the name comes from the job you took and loaded for. With several trailers, the game only
+tells their cargo together. The shape of the vehicle is a guess from its name and weight, and the wheels of trailers are drawn as outlines, because the game
+does not send them.
+
+**Weight on the wheels** is the average of the last ten seconds. It is most exact while you stand on level ground.
+
 ## Looking things up
 
 **Driving → All values from the game** lists everything the game sends. **Trips** shows charts for every subject, for example the wear and temperature of

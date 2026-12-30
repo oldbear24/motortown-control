@@ -68,6 +68,7 @@ export default function DrivingPage() {
           )}
           <Dashboard
             rangeM={m === blank ? null : state.rangeM}
+            cargoName={job?.loadedAt ? job.cargoName : undefined}
             title={vehicle?.label ?? state.vehicleRef?.name ?? "Unknown vehicle"}
             subtitle={`${state.vehicleRef?.name ?? "Model not available"}${vehicle ? "" : ", not linked to a fleet vehicle"}`}
             m={m}

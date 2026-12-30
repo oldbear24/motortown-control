@@ -134,7 +134,7 @@ function LocalCockpit({ connected, voice: on, close }: { connected: boolean; voi
     return () => window.removeEventListener("keydown", key);
   }, [close]);
   return (
-    <Cockpit m={fresh && sample ? sample : {}} me={me} mates={mates} rangeM={live.data?.rangeM} warnings={live.data?.warnings} job={job} status={fresh ? "Live" : "Waiting for the game"}
+    <Cockpit m={fresh && sample ? sample : {}} vehicle={sample?.vehicleRef} me={me} mates={mates} rangeM={live.data?.rangeM} warnings={live.data?.warnings} job={job} status={fresh ? "Live" : "Waiting for the game"}
       ask={connected ? askWay : undefined} measure={connected ? measure : undefined} voice={voice} onMode={tellMode} onMap={setMap} onClose={close} />
   );
 }
@@ -228,7 +228,7 @@ function DriveView({ s, openCockpit }: { s: AppState; openCockpit: () => void })
     <Page title="Driving" actions={<Button onClick={openCockpit}>Large gauges</Button>}>
       <Warnings list={fresh ? live.data?.warnings : null} />
       {job && <Panel title="My job"><p className="font-semibold">{jobText(job)}</p><p className="text-soft">{progress(job)}</p></Panel>}
-      <Dashboard rangeM={fresh ? live.data?.rangeM : null} title={sample.vehicleRef?.name || "Unknown vehicle"} subtitle={sample.moneyBalance == null ? "" : `Your money: ${num(sample.moneyBalance)}`} m={fresh ? sample : {}} vehicle={sample.vehicleRef} position={fresh ? sample.position : null} status={fresh ? <Status tone={sample.paused ? "warn" : "good"}>{sample.paused ? "Game paused" : (sample.speedKmh ?? 0) >= 2 ? "Driving" : "Stopped"}</Status> : <Status tone="idle">Not driving now</Status>} />
+      <Dashboard cargoName={job?.loadedAt ? job.cargoName : undefined} rangeM={fresh ? live.data?.rangeM : null} title={sample.vehicleRef?.name || "Unknown vehicle"} subtitle={sample.moneyBalance == null ? "" : `Your money: ${num(sample.moneyBalance)}`} m={fresh ? sample : {}} vehicle={sample.vehicleRef} position={fresh ? sample.position : null} status={fresh ? <Status tone={sample.paused ? "warn" : "good"}>{sample.paused ? "Game paused" : (sample.speedKmh ?? 0) >= 2 ? "Driving" : "Stopped"}</Status> : <Status tone="idle">Not driving now</Status>} />
       <History title="Last 10 minutes" points={history.data ?? none} />
     </Page>
   );

@@ -1,8 +1,9 @@
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Wheel } from "../../types";
 import { Dashboard } from "./Dashboard";
-import { WeightPanel } from "./WeightPanel";
+import { Rig } from "./Rig";
+import { bodyOf, shapeOf } from "./shape";
 import type { Values } from "./values";
 import { weights } from "./weight";
 
@@ -12,7 +13,11 @@ const truck = (kg: number[], more: Values = {}): Values => ({
   wheels: kg.map((x, i): Wheel => ({ f: i < 2 ? 3 : -1, r: i % 2 ? 1.2 : -1.2, tire: 40, brake: 60, damage: 0, loadN: x * 9.80665 })),
   ...more,
 });
-const semi = (kg: number[]) => truck(kg, { grossWeightKg: 30_000, trailerCount: 1 });
+const semi = (kg: number[]) => truck(kg, { cargoWeightKg: 0, grossWeightKg: 30_000, trailerCount: 1, trailerCargoWeightKg: 12_000 });
+const view = (m: Values) => <Dashboard title="Truck" subtitle="" status="" m={m} />;
+const fact = (name: string) => screen.getByText(name).nextSibling?.textContent;
+
+afterEach(() => vi.useRealTimers());
 
 describe("weight on the wheels", () => {
   it("adds up axles and sides", () => {
@@ -41,33 +46,78 @@ describe("weight on the wheels", () => {
     expect([line?.left, line?.right, line?.axles.length]).toEqual([null, null, 2]); // a motorcycle
   });
   it("shows every wheel and the trailer, and collects readings", () => {
-    const { rerender } = render(<WeightPanel m={semi([3000, 3000, 5000, 5000])} />);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { rerender } = render(view(semi([3000, 3000, 5000, 5000])));
     const wheels = screen.getByRole("list", { name: "Weight by wheel, from front to rear" });
     expect(within(wheels).getAllByText("3,000 kg")).toHaveLength(2);
-    expect(within(wheels).getAllByText("31 %")).toHaveLength(2);
-    const trailer = within(screen.getByRole("region", { name: "Trailer" }));
-    for (const t of ["20,000 kg", "about 6,000 kg", "about 14,000 kg"]) expect(trailer.getByText(t)).toBeTruthy();
-    rerender(<WeightPanel m={semi([4000, 3000, 5000, 5000])} />);
+    expect(within(wheels).getAllByText("19 %")).toHaveLength(2);
+    expect(fact("Trailer without cargo")).toBe("8,000 kg");
+    expect(fact("Trailer rests on your vehicle with")).toBe("about 6,000 kg");
+    expect(fact("On the trailer's own wheels")).toBe("about 14,000 kg");
+    // The app shows several values per second. Only one of them counts.
+    for (let i = 0; i < 5; i++) rerender(view(semi([9000, 3000, 5000, 5000])));
+    expect(within(wheels).queryByText("9,000 kg")).toBeNull();
+    vi.setSystemTime(Date.now() + 1000);
+    rerender(view(semi([4000, 3000, 5000, 5000])));
     expect(within(wheels).getByText("3,500 kg")).toBeTruthy();
-    rerender(<WeightPanel m={semi([1500, 1500, 3000, 3000])} />);
-    expect(screen.getByText("Rests on your vehicle")).toBeTruthy();
+    rerender(view({ ...semi([2000, 2000, 2000, 2000]), grossWeightKg: 31_000 })); // loading: at once
+    expect(within(wheels).getAllByText("2,000 kg")).toHaveLength(4);
   });
   it("says so when the trailer lifts the truck, or when nothing can be told", () => {
-    const { rerender } = render(<WeightPanel m={semi([3000, 3000, 1000, 1000])} />);
-    expect(screen.getByText("Lifts your vehicle by").nextSibling?.textContent).toBe("about 2,000 kg");
-    rerender(<WeightPanel m={truck([2550, 2550, 2550, 2550], { grossWeightKg: 40_000, trailerCount: 3 })} />);
-    expect(within(screen.getByRole("region", { name: "Trailers" })).getByText("Almost nothing")).toBeTruthy();
-    expect(screen.getByText("about 30,000 kg")).toBeTruthy();
-    rerender(<WeightPanel m={truck([0, 0, 0, 0])} />);
+    const { rerender } = render(view(semi([3000, 3000, 1000, 1000])));
+    expect(fact("Trailer lifts your vehicle by")).toBe("about 2,000 kg");
+    rerender(view(truck([2550, 2550, 2550, 2550], { grossWeightKg: 40_000, trailerCount: 3, trailerCargoWeightKg: 6000 })));
+    expect(fact("Trailers rest on your vehicle with")).toBe("Almost nothing");
+    expect(fact("On the trailers' own wheels")).toBe("about 30,000 kg");
+    expect(screen.getByText(/cargo of all trailers together/)).toBeTruthy();
+    rerender(view(truck([0, 0, 0, 0])));
     expect(screen.getByText(/does not say how much/)).toBeTruthy();
-    rerender(<WeightPanel m={{}} />);
+    rerender(view({}));
     expect(screen.queryByText("Weight on the wheels")).toBeNull();
+    expect(screen.queryByText("Vehicle and cargo")).toBeNull();
   });
   it("explains why nothing is known about the tyres of a trailer", () => {
-    const view = (m: Values) => <Dashboard title="Truck" subtitle="" status="" m={m} />;
     const { rerender } = render(view(semi([3000, 3000, 5000, 5000])));
     expect(screen.getByText(/does not say how worn or how hot the tyres of a trailer are/)).toBeTruthy();
     rerender(view(truck([2500, 2500, 2500, 2500])));
     expect(screen.queryByText(/tyres of a trailer/)).toBeNull();
+  });
+});
+
+describe("the picture of the vehicle", () => {
+  const tractor = { key: "Test_Semi", name: "Test Semi" };
+  const even = [2500, 2500, 2500, 2500];
+  it("follows the axles and puts the trailers behind", () => {
+    const one = shapeOf(semi(even), tractor);
+    expect(one?.axles.map((x) => Number(x.toFixed(1)))).toEqual([1.3, 5.3]);
+    expect(one?.trailers).toHaveLength(1);
+    expect(one?.trailers[0]?.x).toBeLessThan(one?.axles[1] ?? 0); // it lies on the rear axle
+    const three = shapeOf(truck(even, { trailerCount: 3 }), tractor);
+    expect(three?.trailers).toHaveLength(3);
+    for (let i = 1; i < 3; i++) expect(three?.trailers[i]?.x).toBeGreaterThan((three?.trailers[i - 1]?.x ?? 0) + (three?.trailers[i - 1]?.length ?? 0));
+    const pulled = shapeOf(truck(even, { trailerCount: 1 }), { key: "Tipper", name: "Tipper" });
+    expect(pulled?.trailers[0]?.x).toBeGreaterThan(pulled?.vehicleLength ?? 0);
+  });
+  it("draws nothing without wheels or weights", () => {
+    expect(shapeOf({}, tractor)).toBeNull();
+    expect(shapeOf({ grossWeightKg: 1000 }, tractor)).toBeNull();
+    expect(render(<Rig m={{}} vehicle={tractor} />).container.innerHTML).toBe("");
+  });
+  it("knows cars, buses, trucks and tractors apart", () => {
+    expect([bodyOf(tractor, 7000), bodyOf({ key: "SchoolBus_01", name: "SV" }, 8800), bodyOf({ key: "Town_Bus", name: "" }, 2400), bodyOf({ key: "Tipper", name: "" }, 11_000), bodyOf({ key: "Business", name: "" }, 1200), bodyOf(null, 1200)]).toEqual(["tractor", "bus", "bus", "truck", "car", "car"]);
+  });
+  it("shows the cargo where it is, with its name from the job", () => {
+    const { rerender, container } = render(<Rig m={semi(even)} vehicle={tractor} cargoName="Test Ore" />);
+    expect(screen.getByRole("img", { name: "Test Semi with 1 trailer, 12,000 kg of cargo" })).toBeTruthy();
+    expect(screen.getByText("12,000 kg").nextSibling?.textContent).toBe("Test Ore");
+    expect(container.querySelectorAll("rect.fill-marker")).toHaveLength(1);
+    rerender(<Rig m={truck(even, { cargoWeightKg: 0, trailerCount: 2, trailerCargoWeightKg: 0 })} vehicle={tractor} cargoName="Test Ore" />);
+    expect(screen.getByRole("img", { name: "Test Semi with 2 trailers, without cargo" })).toBeTruthy();
+    expect(screen.getByText("Empty")).toBeTruthy();
+    expect(screen.queryByText("Test Ore")).toBeNull();
+    expect(container.querySelector("rect.fill-marker")).toBeNull();
+    rerender(<Rig m={truck(even)} vehicle={{ key: "Tipper", name: "Tipper" }} />); // the game does not say anything about cargo
+    expect(screen.getByRole("img", { name: "Tipper" })).toBeTruthy();
+    expect(screen.queryByText("Empty")).toBeNull();
   });
 });

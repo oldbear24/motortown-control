@@ -4,8 +4,10 @@ The application uses semantic versioning. The upload schema has its own version 
 
 ## 0.7.0 – 2026-12-30
 
-- **Weight on the wheels:** how many kilograms each wheel, axle and side carries, live under **Driving** and **My driving**, and over a trip under **Tyres and
-  brakes**. With a trailer, also how much of it rests on your vehicle and how much on its own wheels.
+- **Vehicle and cargo:** a picture of your vehicle with its trailers behind it and what they carry now, under **Driving**, **My driving** and as **Cargo** on
+  the second screen. Your axles are where they really are; the trailers are drawn alike, because the game does not send their shape. The cargo has a name when
+  you loaded it for a job. With a trailer, you also see how much of it rests on your vehicle and how much on its own wheels.
+- **Weight on the wheels:** how many kilograms each wheel, axle and side carries, live, and over a trip under **Tyres and brakes**.
 - The tyres of a trailer cannot be shown: the game only sends the wheels of the vehicle that you drive. The page now says so.
 - Fixed: when the app had updated itself while you quit it, the previous version could be started by accident. It now starts the new one.
 - Fixed: at full steering lock, the front wheels of some trucks were shown as two axles.

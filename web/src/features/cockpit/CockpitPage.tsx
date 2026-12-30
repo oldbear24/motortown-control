@@ -50,7 +50,7 @@ export default function CockpitPage() {
   } } : undefined, [on]);
   const measure = useCallback<Measure>((pairs) => call("POST", "/routes/distances", { company: company.id, pairs }), [company.id]);
   return (
-    <Cockpit m={fresh ? state.metrics : {}} me={me} mates={mates} rangeM={fresh ? state.rangeM : null} warnings={fresh ? state.warnings : null} job={job}
+    <Cockpit m={fresh ? state.metrics : {}} vehicle={state?.vehicleRef} me={me} mates={mates} rangeM={fresh ? state.rangeM : null} warnings={fresh ? state.warnings : null} job={job}
       status={state ? describe(state, now, thresholds) : "No driving data yet"} ask={ask} measure={measure} voice={voice} onMap={setMap} onClose={() => navigate("/driving")} />
   );
 }

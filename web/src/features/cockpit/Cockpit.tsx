@@ -1,9 +1,11 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cx } from "../../components/ui";
 import { distance, gear, num } from "../../lib/format";
-import type { Order, Warning } from "../../types";
+import type { Order, VehicleRef, Warning } from "../../types";
 import { LimitSign } from "../driving/gauges";
+import { Rig, type RigProps } from "../driving/Rig";
 import { type Values, axles } from "../driving/values";
+import { useReadings, weightFacts, weights } from "../driving/weight";
 import { jobText } from "../jobs/jobs";
 import type { WorldMap } from "../map/worldMap";
 import { CockpitMap, ConvoyList, GuideSign } from "./Panels";
@@ -30,13 +32,14 @@ export function useScreenOn() {
 }
 
 const segments = 24;
-type View = "values" | "map" | "convoy";
-const views: [View, string][] = [["values", "Values"], ["map", "Map"], ["convoy", "Convoy"]];
+type View = "values" | "load" | "map" | "convoy";
+const views: [View, string][] = [["values", "Values"], ["load", "Cargo"], ["map", "Map"], ["convoy", "Convoy"]];
 const viewKey = "fleet.cockpit";
 const storedView = (): View => views.find(([v]) => v === localStorage.getItem(viewKey))?.[0] ?? "values";
 
 export interface CockpitProps {
   m: Values;
+  vehicle?: VehicleRef | null | undefined;
   /** Null while the vehicle does not send, or when the position is hidden. */
   me: (XY & { headingDeg: number | null }) | null;
   mates: Mate[];
@@ -78,7 +81,7 @@ function useVoice(say: ((text: string) => void) | null | undefined, guide: Guide
 }
 
 /** Large values that can be read from a distance: always bright on dark, like instruments at night. */
-export function Cockpit({ m, me, mates, rangeM, warnings, job, status, ask, measure, voice, onMode, onMap, onClose }: CockpitProps) {
+export function Cockpit({ m, vehicle, me, mates, rangeM, warnings, job, status, ask, measure, voice, onMode, onMap, onClose }: CockpitProps) {
   const [full, setFull] = useState(false);
   const [view, setView] = useState<View>(storedView);
   const [mode, setMode] = useState<Mode>("auto");
@@ -155,6 +158,7 @@ export function Cockpit({ m, me, mates, rangeM, warnings, job, status, ask, meas
               )}
             </dl>
           )}
+          {view === "load" && <Load m={m} vehicle={vehicle} cargoName={job?.loadedAt ? job.cargoName : undefined} brief={!!guide} />}
           {view === "map" && <CockpitMap me={me} mates={mates} guide={guide} onMap={onMap} />}
           {view === "convoy" && <ConvoyList {...convoy} />}
         </div>
@@ -177,6 +181,27 @@ export function Cockpit({ m, me, mates, rangeM, warnings, job, status, ask, meas
 
 function Link({ children, onClick }: { children: ReactNode; onClick: () => void }) {
   return <button type="button" className="min-h-11 text-[#eef2f0] underline underline-offset-4" onClick={onClick}>{children}</button>;
+}
+
+/** The colours of the dark theme, because this screen is always dark. */
+const dark = "[--tyre:#2f3d49] [--ink-soft:#a5b3bd] [--line:#5b6c79] [--marker:#ffb81c] [--bad:#ff5a4d] [--sign:#3d8fe0] [--sign-soft:#1d3a57] [--surface:#16202a]";
+
+function Load({ m, vehicle, cargoName, brief }: RigProps & { /** Next to the directions there is little space. */ brief: boolean }) {
+  const facts = weightFacts(m, weights(useReadings(m)));
+  if (!m.wheels?.length || m.grossWeightKg == null) return <p className="text-[4vmin] text-[#a5b3bd]">The weight and the cargo appear here while you drive.</p>;
+  return (
+    <div className={cx("grid", brief ? "gap-[1.5vmin] text-[3vmin]" : "gap-[3vmin] text-[3.4vmin]", dark)}>
+      <Rig m={m} vehicle={vehicle} cargoName={cargoName} />
+      <dl className={cx("grid grid-cols-2 gap-[2vmin]", brief && "landscape:grid-cols-3")}>
+        {facts.filter(([label]) => !brief || !label.endsWith("without cargo")).map(([label, value]) => (
+          <div key={label} className="rounded-lg bg-[#16202a] px-[2vmin] py-[1.4vmin]">
+            <dt className="text-[2.8vmin] text-[#a5b3bd]">{label}</dt>
+            <dd className={cx("leading-tight font-bold whitespace-nowrap", brief ? "text-[3.3vmin]" : "text-[4.4vmin]")}>{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
 }
 
 function Tile({ label, value, unit, note, bad }: { label: string; value: string | null; unit: string; note?: string | undefined; bad?: boolean }) {

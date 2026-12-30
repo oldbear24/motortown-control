@@ -19,6 +19,7 @@ Last updated: 2026-12-30. Specification: [`motor-town-claude-implementation-plan
 
 | Date | Change | Effect |
 |---|---|---|
+| 2026-12-30 | A picture of truck and trailers with the current cargo | On the driving pages and the second screen. The kind of vehicle is guessed from the name and the weight; the name of the cargo comes from the job |
 | 2026-12-30 | Weight on every wheel; state of trailer tyres | The weight comes from the wheel loads of the game. Trailer tyres are ⛔: the game does not send them ([evidence](telemetry-protocol.md#weight-on-the-wheels-2026-12-30)) |
 | 2026-12-29 | Jobs, warnings, driven distances, second screen, ranking, points of interest | Loading and unloading are derived from the weight; thresholds of our own are named in the code and the manual |
 | 2026-12-29 | Navigation, earnings, suggestions, replay, convoy, challenges, notifications on phones | Payments are derived from the balance ([ADR 0011](decisions/0011-navigation-earnings-challenges-push.md)) |

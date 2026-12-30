@@ -42,6 +42,9 @@ test("the app works without an account", async () => {
   await app.says("Voice directions are on.");
   await open("Driving");
   await page.getByRole("button", { name: "Large gauges" }).click();
+  await page.getByRole("button", { name: "Cargo", exact: true }).click();
+  await expect(page.getByRole("img", { name: "DEMO Semi Truck with 1 trailer, 14,500 kg of cargo" })).toBeVisible();
+  await page.getByRole("button", { name: "Values" }).click();
   await page.getByRole("button", { name: "Voice on" }).click();
   await expect(page.getByRole("button", { name: "Voice off" })).toBeVisible();
   await page.getByRole("button", { name: "Close" }).click();
@@ -108,6 +111,7 @@ test("it is connected through the browser and sends the earlier drive", async ({
   await expect(web.getByRole("heading", { name: "Tyres and brakes" })).toBeVisible();
   await expect(web.getByRole("list", { name: "Axles from front to rear" }).getByRole("listitem")).toHaveCount(3);
   await expect(web.getByRole("list", { name: "Weight by wheel, from front to rear" }).getByRole("listitem")).toHaveCount(3);
+  await expect(web.getByRole("img", { name: "DEMO Tipper, 9,200 kg of cargo" })).toBeVisible();
   // The map that the organization imports appears in the app too.
   await web.goto(`${baseURL}/agents`);
   await web.getByLabel("World file").setInputFiles({ name: "world.zip", mimeType: "application/zip", buffer: world(await web.screenshot()) });
