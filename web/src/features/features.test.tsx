@@ -47,6 +47,7 @@ describe("wheels", () => {
     const got = axles([wheel(-2, 1), wheel(4.1, 1), wheel(-2, -1), wheel(4, -1), wheel(-3.3, -1), wheel(-3.3, 1)]);
     expect(got.map((a) => a.map((w) => [Math.round(w.f), w.r]))).toEqual([[[4, -1], [4, 1]], [[-2, -1], [-2, 1]], [[-3, -1], [-3, 1]]]);
     expect(axles([wheel(1, 0), wheel(-1, 0)])).toHaveLength(2); // a motorcycle
+    expect(axles([wheel(5.63, 1.2), wheel(5.25, -1.2), wheel(-0.3, 1.4), wheel(-0.3, -1.4), wheel(-1.5, 1.4), wheel(-1.5, -1.4)]).map((a) => a.length)).toEqual([2, 2, 2]); // full lock
   });
 });
 

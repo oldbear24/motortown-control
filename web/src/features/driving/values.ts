@@ -146,12 +146,15 @@ export const values: Value[] = [
   flag("Race", "race.disqualified", "Disqualified", "Yes", "No"),
 ];
 
+/** The game sends newtons; people think in kilograms. */
+export const KG_PER_N = 1 / 9.80665;
+
 export type WheelKey = Exclude<keyof Wheel, "f" | "r" | "surface">;
 export const wheelValues: { key: WheelKey; label: string; unit: string; decimals: number; factor: number }[] = [
   { key: "damage", label: "Wear", unit: "%", decimals: 1, factor: 100 },
   { key: "tire", label: "Tyre temperature", unit: "°C", decimals: 0, factor: 1 },
   { key: "brake", label: "Brake temperature", unit: "°C", decimals: 0, factor: 1 },
-  { key: "loadN", label: "Load", unit: "kN", decimals: 1, factor: 0.001 },
+  { key: "loadN", label: "Weight on the wheel", unit: "kg", decimals: 0, factor: KG_PER_N },
   { key: "susp", label: "Spring compression", unit: "%", decimals: 0, factor: 100 },
   { key: "suspM", label: "Spring travel", unit: "cm", decimals: 1, factor: 100 },
   { key: "slip", label: "Slip", unit: "%", decimals: 1, factor: 100 },
@@ -159,12 +162,12 @@ export const wheelValues: { key: WheelKey; label: string; unit: string; decimals
   { key: "spin", label: "Rotation", unit: "rad/s", decimals: 0, factor: 1 },
 ];
 
-/** Groups wheels into axles, front first. Wheels of one axle differ by centimetres only. */
+/** Groups wheels into axles, front first. At full lock, the wheels of one axle are up to 0.4 m apart; axles are at least 1.2 m apart (real drives). */
 export function axles<T extends { f: number; r: number }>(wheels: T[]): T[][] {
   const out: T[][] = [];
   for (const w of [...wheels].sort((a, b) => b.f - a.f || a.r - b.r)) {
     const last = out.at(-1);
-    if (last?.[0] && Math.abs(last[0].f - w.f) < 0.3) last.push(w);
+    if (last?.[0] && Math.abs(last[0].f - w.f) < 0.6) last.push(w);
     else out.push([w]);
   }
   return out.map((a) => a.sort((x, y) => x.r - y.r));

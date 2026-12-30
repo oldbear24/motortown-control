@@ -154,6 +154,35 @@ func TestUpdate(t *testing.T) {
 	}
 }
 
+// On 2026-12-30 a real update was undone by accident: Explorer had kept the renamed
+// program selected, and the next double-click started the previous version.
+func TestPreviousVersionHandsOver(t *testing.T) {
+	t.Parallel()
+	w := setup(t, "1.2.9")
+	w.offer("1.3.0", nil)
+	if err := w.check(); err != nil {
+		t.Fatal(err)
+	}
+	if got := successor(w.u.Program); got != "" {
+		t.Fatalf("before the update: %q", got)
+	}
+	if err := w.u.Install(); err != nil {
+		t.Fatal(err)
+	}
+	if got := successor(w.u.old()); got != w.u.Program {
+		t.Fatalf("the previous version starts %q", got)
+	}
+	if got := successor(w.u.Program); got != "" {
+		t.Fatalf("the new version starts %q", got)
+	}
+	if err := os.Remove(w.u.Program); err != nil {
+		t.Fatal(err)
+	}
+	if got := successor(w.u.old()); got != "" {
+		t.Fatalf("a missing program would be started: %q", got)
+	}
+}
+
 func TestLoadedFileIsUsedAfterARestart(t *testing.T) {
 	t.Parallel()
 	w := setup(t, "1.2.9")

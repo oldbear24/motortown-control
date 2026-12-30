@@ -107,6 +107,7 @@ test("it is connected through the browser and sends the earlier drive", async ({
   await web.goto(`${baseURL}/driving`);
   await expect(web.getByRole("heading", { name: "Tyres and brakes" })).toBeVisible();
   await expect(web.getByRole("list", { name: "Axles from front to rear" }).getByRole("listitem")).toHaveCount(3);
+  await expect(web.getByRole("list", { name: "Weight by wheel, from front to rear" }).getByRole("listitem")).toHaveCount(3);
   // The map that the organization imports appears in the app too.
   await web.goto(`${baseURL}/agents`);
   await web.getByLabel("World file").setInputFiles({ name: "world.zip", mimeType: "application/zip", buffer: world(await web.screenshot()) });

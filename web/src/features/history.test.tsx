@@ -43,7 +43,7 @@ describe("all values", () => {
   it("names the wheels", () => {
     render(<AllValues m={truck} vehicle={truck.vehicleRef as never} position={truck.position as never} />);
     const row = screen.getByText("Front axle, left").closest("tr") as HTMLElement;
-    for (const t of ["12.0 %", "81 °C", "210 °C", "24.0 kN", "55 %", "Asphalt"]) expect(within(row).getByText(t)).toBeTruthy();
+    for (const t of ["12.0 %", "81 °C", "210 °C", "2,447 kg", "55 %", "Asphalt"]) expect(within(row).getByText(t)).toBeTruthy();
   });
 });
 
@@ -61,7 +61,7 @@ describe("history", () => {
     fireEvent.click(within(rear).getByText("Show table"));
     expect(within(rear).getByText("29.0")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Show"), { target: { value: "loadN" } });
-    expect(screen.getByRole("figure", { name: /Load, front axle/ })).toBeTruthy();
+    expect(screen.getByRole("figure", { name: /Weight on the wheel, front axle/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Driving" }));
     expect(screen.getByRole("figure", { name: /Throttle/ })).toBeTruthy();
     expect(screen.queryByRole("figure", { name: /Forward gears/ })).toBeNull(); // did not change

@@ -27,11 +27,29 @@ revision 3 (2026-10-11), protocol 1.2. This page is our own summary of what the 
 coolant temperature (70 to 78 °C), odometer, weights with one empty trailer, trailer count, speed limit, route distance, autopilot,
 model name and key.
 
-**Still only documented:** cargo weight above zero, battery vehicles, reverse gear, pause, refuelling, engine damage, overheating, leaving a
+**Still only documented:** battery vehicles, reverse gear, pause, refuelling, engine damage, overheating, leaving a
 vehicle, and a comparison with the values shown on the game's own display.
 
 Notes: the vehicle ID was −6 ([what that means](#vehicle-id)), and the odometer started at 0.9 km. Fuel use reached
 1,760 L/h at full throttle, far above real trucks.
+
+### Weight on the wheels, 2026-12-30
+
+About 15,000 samples of real drives with 36 models, recorded by the app at 1 Hz. The records are private.
+
+| Check | Result |
+|---|---|
+| Sum of the wheel loads against the vehicle's weight, standing, no trailer | Within about 3 % for 15 of 19 models, from 1 t cars to 17 t trucks and while loading. Four models show 4, 9, 13 and 31 % more; the reason is not known |
+| The same while driving | One reading is off by up to 10 %, the average of ten by about 3 %. On rough ground it is much more |
+| Sum with a trailer against the weight of the truck alone | 1 to 2.8 t more with most empty trailers, up to 18 t with a loaded one: this part of the trailer rests on the truck |
+| Models that report 0 for every wheel | One. The pages say that the weight is unknown |
+| Wheels of trailers | Never sent. `wheel_count` and the records only cover the vehicle that is driven, also with three trailers |
+
+Therefore the pages calculate: resting on the vehicle = sum of the wheel loads − weight of the vehicle; on the trailers' own wheels = weight of the
+combination − sum of the wheel loads. A difference below 3 % of the vehicle's weight is shown as "almost nothing".
+
+The wear and temperature of a trailer's tyres are in no field of the protocol. The game's saved files are encrypted, and this project does not break
+that. An estimate from the distance would be invented, because the game does not say which trailer is attached or when it was repaired.
 
 ## Vehicle ID
 

@@ -2,6 +2,14 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
+## 0.7.0 – 2026-12-30
+
+- **Weight on the wheels:** how many kilograms each wheel, axle and side carries, live under **Driving** and **My driving**, and over a trip under **Tyres and
+  brakes**. With a trailer, also how much of it rests on your vehicle and how much on its own wheels.
+- The tyres of a trailer cannot be shown: the game only sends the wheels of the vehicle that you drive. The page now says so.
+- Fixed: when the app had updated itself while you quit it, the previous version could be started by accident. It now starts the new one.
+- Fixed: at full steering lock, the front wheels of some trucks were shown as two axles.
+
 ## 0.6.0 – 2026-12-29
 
 - **Spoken directions:** the app says the next turn on the way to your job, also while the game covers its window, and reads warnings aloud. On a phone, the

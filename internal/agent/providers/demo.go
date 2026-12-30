@@ -151,6 +151,10 @@ func (s *Simulator) Step(dt float64) []byte {
 		trailers, trailerCargo = 1, 14500
 	}
 	const own = 11800
+	trailer := 0.0
+	if trailers > 0 {
+		trailer = 6200 + trailerCargo
+	}
 	f := fixture.Fields{
 		Minor: 2, TimestampUs: s.clock, Frame: s.frame, VehicleID: int64(9001 + s.variant), ClassHash: uint32(0xDE300000 + s.variant),
 		PositionCm: [3]float32{float32(x * 100), float32(y * 100), 1200}, RotationXYZW: [4]float32{0, 0, float32(math.Sin(yaw / 2)), float32(math.Cos(yaw / 2))},
@@ -161,20 +165,26 @@ func (s *Simulator) Step(dt float64) []byte {
 		GrossKg: float32(own + cargo), CargoKg: float32(cargo), Name: names[s.variant], Key: strings.ReplaceAll(names[s.variant], " ", "_"),
 		TorqueNm: float32(900 * throttle), PowerKw: float32(900 * throttle * rpm / 9549), BoostBar: float32(1.6 * throttle), GearRatio: float32(12 / math.Max(1, float64(gear))),
 		FuelRateLph: float32((0.0008 + 0.0022*throttle) * 3600), Weather: 0, Hour: float32(math.Mod(9+s.odometer/40, 24)), AirC: 18, Mission: 3, Destination: []uint8{5, 2, 2}[s.variant],
-		Flags2: 1 << 3, Wheels: s.wheels(brakeInput),
-		CombinationKg: float32(own + cargo + trailerCargo + 6200*float64(trailers)), TrailersCargoKg: float32(trailerCargo), TrailerCount: trailers,
+		Flags2: 1 << 3, Wheels: s.wheels(brakeInput, own, cargo+0.3*trailer), // a part of the trailer rests on the truck
+		CombinationKg: float32(own + cargo + trailer), TrailersCargoKg: float32(trailerCargo), TrailerCount: trailers,
 	}
 	return fixture.Encode(f)
 }
 
-// wheels warm up with speed; the brakes with braking.
-func (s *Simulator) wheels(brake float64) []fixture.Wheel {
+// wheels warm up with speed; the brakes with braking. The load rests on the rear axles.
+func (s *Simulator) wheels(brake, own, load float64) []fixture.Wheel {
 	s.tires += (30 + 2.2*s.speed - s.tires) * 0.0005
 	s.brakes += (25+900*brake*math.Min(1, s.speed/10))*0.002 - s.brakes*0.002
+	sway := 0.03 * math.Sin(float64(s.clock)/3e6) * math.Min(1, s.speed/10)
+	places := [][]float32{{5.2, 0}, {3.1, -1.2, -2.5}, {3.4, -0.6, -1.9}}[s.variant]
 	var out []fixture.Wheel
-	for i, forward := range [][]float32{{5.2, 0}, {3.1, -1.2, -2.5}, {3.4, -0.6, -1.9}}[s.variant] {
+	for i, forward := range places {
+		kg := 0.4 * own
+		if i > 0 {
+			kg = (0.6*own + load) / float64(len(places)-1)
+		}
 		for _, right := range []float32{-1, 1} {
-			out = append(out, fixture.Wheel{TireC: float32(s.tires) + 3*float32(i) + right, BrakeC: float32(s.brakes) + 6*float32(i), LoadN: 22_000,
+			out = append(out, fixture.Wheel{TireC: float32(s.tires) + 3*float32(i) + right, BrakeC: float32(s.brakes) + 6*float32(i), LoadN: float32(kg / 2 * (1 + sway*float64(right)) * 9.80665),
 				Damage: 0.02*float32(i+1) + float32(math.Min(0.8, s.driven*4e-6*float64(i+1))), ForwardM: forward, RightM: right, Surface: 5, Contact: 1})
 		}
 	}

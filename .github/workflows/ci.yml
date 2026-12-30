@@ -76,7 +76,7 @@ jobs:
       - run: go test -count=1 ./internal/agent/... ./internal/shared/...
       - name: Build
         shell: pwsh
-        run: ./scripts/build-app.ps1 -Version "0.6.0-ci.${{ github.run_number }}"
+        run: ./scripts/build-app.ps1 -Version "0.7.0-ci.${{ github.run_number }}"
       - name: Whole path with the command line
         shell: pwsh
         run: ./scripts/smoke-test.ps1
@@ -142,8 +142,8 @@ jobs:
       - run: bash scripts/docker-smoke.sh
       - name: Upgrade the published version with data to this one
         run: |
-          docker build --quiet --file deploy/Dockerfile --build-arg VERSION=0.6.0-ci --tag ghcr.io/oldbear24/motortown-control:0.6.0-ci .
-          python3 scripts/upgrade-test.py 0.5.0 0.6.0-ci
+          docker build --quiet --file deploy/Dockerfile --build-arg VERSION=0.7.0-ci --tag ghcr.io/oldbear24/motortown-control:0.7.0-ci .
+          python3 scripts/upgrade-test.py 0.6.0 0.7.0-ci
 
   readme:
     name: README quick start

@@ -95,6 +95,15 @@ try {
     if ($Window -and (Get-App).MainWindowHandle -ne 0) { throw 'The app opened a window by itself.' }
     Stop-App
 
+    Step 'The previous version, started by accident, starts the new one'
+    Remove-Item "$work\agent\status.json"
+    Copy-Item "$work\build\0.9.0.exe" "$folder\MotorTownFleet.old.exe"
+    $arguments = @('--background') + $(if (-not $Window) { '--port', $page })
+    Start-Process "$folder\MotorTownFleet.old.exe" $arguments -WindowStyle Hidden
+    Assert-Updated
+    if (Get-Process -Name 'MotorTownFleet.old' -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$folder*" }) { throw 'The previous version is still running.' }
+    Stop-App
+
     if ($Window) {
         Step 'With an open window, the app waits until it is closed'
         Start-App

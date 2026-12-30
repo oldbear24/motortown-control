@@ -62,6 +62,9 @@ are only known if the world file has them. **Voice** turns the spoken directions
 The app keeps itself up to date. New versions come from the server you are connected to, otherwise from the project's page on GitHub. Only versions
 with the project's signature are accepted.
 
+The previous version stays next to the app as `MotorTownFleet.old.exe` for a minute after the start of the new one. If you start it by accident, the new
+version runs instead (from version 0.7.0).
+
 An update never interrupts a drive: the app loads and installs it when the game has sent nothing for 2 minutes and the window is closed. While the
 window is open, you see **Restart and update** instead. Turn this off under **Connection → Update automatically**.
 

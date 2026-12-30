@@ -62,8 +62,10 @@ func New(current string) (*Updater, error) {
 	return u, nil
 }
 
+const oldSuffix = ".old.exe"
+
 func (u *Updater) next() string { return strings.TrimSuffix(u.Program, ".exe") + ".new.exe" }
-func (u *Updater) old() string  { return strings.TrimSuffix(u.Program, ".exe") + ".old.exe" }
+func (u *Updater) old() string  { return strings.TrimSuffix(u.Program, ".exe") + oldSuffix }
 
 // State returns the current state.
 func (u *Updater) State() State {
@@ -230,6 +232,28 @@ func (u *Updater) Install() error {
 // Undo brings the previous version back after Install.
 func (u *Updater) Undo() error {
 	return errors.Join(rename(u.Program, u.next()), rename(u.old(), u.Program))
+}
+
+// Successor returns the program that took the place of the running one, or "". After an
+// update, the previous version lies next to the new one for a while. Explorer keeps a file
+// selected when it is renamed, so people start the previous version by accident.
+func Successor() string {
+	program, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return successor(program)
+}
+
+func successor(program string) string {
+	base, ok := strings.CutSuffix(program, oldSuffix)
+	if !ok {
+		return ""
+	}
+	if info, err := os.Stat(base + ".exe"); err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return ""
+	}
+	return base + ".exe"
 }
 
 // Clean removes the previous version once the new one works.

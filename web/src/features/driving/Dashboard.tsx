@@ -3,8 +3,10 @@ import { Panel, cx } from "../../components/ui";
 import { UNAVAILABLE, clock, distance, gear, lapTime, num, withUnit, words } from "../../lib/format";
 import type { Position, VehicleRef, Wheel } from "../../types";
 import { AllValues } from "./AllValues";
+import { AxlePicture } from "./AxlePicture";
+import { WeightPanel } from "./WeightPanel";
 import { CoolantMeter, LimitSign, Meter } from "./gauges";
-import { type Values, axles } from "./values";
+import type { Values } from "./values";
 
 /** The current values of one vehicle. Used by the website and by the Windows app. */
 export function Dashboard({ title, subtitle, status, m, vehicle, position, rangeM }: { title: ReactNode; subtitle: ReactNode; status: ReactNode; m: Values; vehicle?: VehicleRef | null; position?: Position | null; rangeM?: number | null }) {
@@ -74,9 +76,13 @@ export function Dashboard({ title, subtitle, status, m, vehicle, position, range
               <Lamp on={m.ignition === false} text="Ignition off" />
             </p>
           </Panel>
-          <Panel title="Tyres and brakes">{m.wheels?.length ? <Wheels wheels={m.wheels} /> : <p className="text-soft">{UNAVAILABLE}</p>}</Panel>
+          <Panel title="Tyres and brakes">
+            {m.wheels?.length ? <AxlePicture label="Axles from front to rear" wheels={m.wheels} tile={(w) => <WheelTile w={w} />} /> : <p className="text-soft">{UNAVAILABLE}</p>}
+            {(!!m.trailerCount || m.trailerAttached) && <p className="mt-4 border-t border-line pt-3 text-sm text-soft">Motor Town only sends the wheels of the vehicle that you drive. It does not say how worn or how hot the tyres of a trailer are.</p>}
+          </Panel>
         </div>
       )}
+      <WeightPanel m={m} />
       {m.race && (
         <Panel title={`${words(m.race.kind)}: lap times`}>
           <Facts
@@ -144,21 +150,6 @@ function Pedal({ label, value }: { label: string; value: number | null | undefin
 function Lamp({ on, text }: { on: boolean | undefined; text: string }) {
   if (!on) return null;
   return <span className="rounded bg-sign-soft px-2 pt-1 pb-0.5 text-sm font-semibold">{text}</span>;
-}
-
-/** The vehicle from above: each row is an axle, the front is at the top. */
-export function Wheels({ wheels }: { wheels: Wheel[] }) {
-  return (
-    <ol className="grid gap-3" aria-label="Axles from front to rear">
-      {axles(wheels).map((axle, i) => (
-        <li key={i} className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          <div className="flex justify-end gap-2">{axle.filter((w) => w.r < 0 || axle.length === 1).map((w) => <WheelTile key={w.r} w={w} />)}</div>
-          <span aria-hidden className="h-1.5 w-8 rounded bg-line sm:w-14" />
-          <div className="flex gap-2">{axle.length > 1 && axle.filter((w) => w.r >= 0).map((w) => <WheelTile key={w.r} w={w} />)}</div>
-        </li>
-      ))}
-    </ol>
-  );
 }
 
 function WheelTile({ w }: { w: Wheel }) {

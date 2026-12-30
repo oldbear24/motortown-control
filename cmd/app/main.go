@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 
 	"github.com/oldbear24/motortown-control/internal/agent/config"
@@ -21,7 +22,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/update"
 )
 
-var version = "0.6.0-dev" // set by the release build
+var version = "0.7.0-dev" // set by the release build
 
 //go:embed all:dist
 var dist embed.FS
@@ -54,6 +55,10 @@ func main() {
 		if _, err := fs.Stat(dist, "dist/index.html"); err != nil {
 			os.Exit(1)
 		}
+		return
+	}
+	// After an update, only the new version runs, also when somebody starts the previous one.
+	if program := update.Successor(); program != "" && exec.Command(program, os.Args[1:]...).Start() == nil {
 		return
 	}
 	if *after > 0 {

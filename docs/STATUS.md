@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan.md`](../motor-town-claude-implementation-plan.md).
+Last updated: 2026-12-30. Specification: [`motor-town-claude-implementation-plan.md`](../motor-town-claude-implementation-plan.md).
 
 ✅ done and tested · 🟡 built, a named check is open · ⛔ blocked · ⬜ not built
 
@@ -19,6 +19,7 @@ Last updated: 2026-12-29. Specification: [`motor-town-claude-implementation-plan
 
 | Date | Change | Effect |
 |---|---|---|
+| 2026-12-30 | Weight on every wheel; state of trailer tyres | The weight comes from the wheel loads of the game. Trailer tyres are ⛔: the game does not send them ([evidence](telemetry-protocol.md#weight-on-the-wheels-2026-12-30)) |
 | 2026-12-29 | Jobs, warnings, driven distances, second screen, ranking, points of interest | Loading and unloading are derived from the weight; thresholds of our own are named in the code and the manual |
 | 2026-12-29 | Navigation, earnings, suggestions, replay, convoy, challenges, notifications on phones | Payments are derived from the balance ([ADR 0011](decisions/0011-navigation-earnings-challenges-push.md)) |
 | 2026-12-29 | Spoken directions, real travel times, profit by vehicle, goals and badges, race page, problem map | Learned from drives and derived from the balance and the race timer ([ADR 0012](decisions/0012-learned-from-drives.md)) |
@@ -48,14 +49,14 @@ fields were seen and which were not is listed in [telemetry-protocol.md](telemet
 |---|---|
 | Documented and implemented | All values of protocol 1.2, except the three named in telemetry-protocol.md. Money only if the driver allows it |
 | Estimated, labelled as such | Distance from speed when no position exists; route times and income from the user's assumptions |
-| Not in the protocol | Server, player, ownership, payment events, map name, other players, company AI vehicles |
+| Not in the protocol | Wheels and tyres of trailers, server, player, ownership, payment events, map name, other players, company AI vehicles |
 
 ## Company AI vehicles
 
 Neither the native protocol nor the documented dedicated server API contains them ([matrix](multiplayer-capabilities.md)). Live
 AI markers and status badges therefore do not exist. AI vehicles are fleet entries with notes that carry an author and a time.
 
-## Test evidence (2026-12-29)
+## Test evidence (2026-12-30)
 
 | Check | Result |
 |---|---|
@@ -72,6 +73,7 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Linking by number: two vehicles of one model, another driver, links of version 0.3.0 | Pass on the server |
 | Linking a vehicle with a negative ID, restart, next drive | Pass in the browser and on the server |
 | Jobs: loading, unloading, coupling a trailer, lost cargo, two deliveries, hidden position, foreign organizations | Pass with simulated weights. **Not yet seen with real cargo:** the recording had an empty trailer |
+| Weight on the wheels against the weight of the vehicle | Real drives: within about 3 % while standing for 15 of 19 models ([numbers](telemetry-protocol.md#weight-on-the-wheels-2026-12-30)) |
 | Navigation on a real map with the recorded drive | The way follows the road and names the next turn and the nearest fuel station. **Not yet driven in the game** |
 | Earnings: payment, toll on the way, hidden balance | Pass with simulated balances. In the recording, the balance changed once, by a toll. **A real payment has not been seen yet** |
 | Accounts: fuel, toll, repair, delivery in two parts, other purchases, leaving the vehicle for a moment, hidden balance | Pass; the ledger adds up to the change of the balance. **Only the toll has been seen in a real drive** |
@@ -85,7 +87,7 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |
 | Upgrade from 0.1.0 to 0.2.0 (published images) and from the last published version to the current one, with data | In CI with every change of `main` |
-| Automatic update: foreign signature, during a drive, hidden and open window, restart, no window opens by itself | Pass with real programs, without a window on the development PC (`scripts/update-test.ps1`), with the window in CI |
+| Automatic update: foreign signature, during a drive, hidden and open window, restart, no window opens by itself | Pass with real programs, without a window on the development PC (`scripts/update-test.ps1`), with the window in CI. **Real updates** on the owner's PC: 0.4.0 to 0.5.0 worked; 0.5.0 to 0.6.0 was installed while quitting, then the previous version was started by accident. Fixed in 0.7.0 |
 | Sign-in with Discord | Pass against a simulated Discord. Not tried with a real Discord application |
 | Backup and restore | Pass as an automated test |
 | Load: 10 PCs, 20 dashboards | Pass for 40 s; numbers in [architecture.md](architecture.md) |
