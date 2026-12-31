@@ -167,6 +167,9 @@ export interface PlaceMarker extends MapPlace {
   color?: string | undefined;
 }
 
+/** Descriptions keep away from the upper edge, where pages place their own buttons on the map. */
+const popup: L.PopupOptions = { autoPanPaddingTopLeft: [8, 88], autoPanPaddingBottomRight: [8, 8] };
+
 /** All drawing on the Leaflet map. React components only pass data in. */
 export class WorldMap {
   readonly map: L.Map;
@@ -180,7 +183,11 @@ export class WorldMap {
   onClick: ((p: XY) => void) | null = null;
   /** When set, clicking a place reports it instead of showing its name. */
   onPlace: ((p: MapPoint) => void) | null = null;
-  /** The user moves the map by hand. */
+  /** When set, places and every point of the map offer to drive there. The name is null for a point without one. */
+  onGo: ((p: XY, name: string | null) => void) | null = null;
+  private closedAt = 0;
+  private gone = false;
+  /** The user moves the map by hand, or looks at a place. */
   onDrag: (() => void) | null = null;
 
   constructor(element: HTMLElement) {
@@ -197,9 +204,15 @@ export class WorldMap {
     this.driven = new DrivenRoads({ pane: "driven", minZoom: -8, maxZoom: 3, noWrap: true });
     this.driven.addTo(this.map);
     for (const g of Object.values(this.groups)) g.addTo(this.map);
-    this.map.on("click", (e) => this.onClick?.(fromLatLng(e.latlng)));
+    this.map.on("popupclose", () => (this.closedAt = performance.now()));
+    this.map.on("click", (e) => {
+      const p = fromLatLng(e.latlng);
+      this.onClick?.(p);
+      // The click that closes a description does nothing else.
+      if (this.onGo && performance.now() - this.closedAt > 100) L.popup(popup).setLatLng(e.latlng).setContent(this.describe([], p, null)).openOn(this.map);
+    });
     this.map.on("zoomend", this.nameSites);
-    this.map.on("dragstart", () => this.onDrag?.());
+    this.map.on("dragstart popupopen", () => this.onDrag?.());
     this.resize = new ResizeObserver(() => this.map.invalidateSize({ animate: false }));
     this.resize.observe(element);
     window.addEventListener("themechange", this.redraw);
@@ -210,9 +223,33 @@ export class WorldMap {
     this.driven.redraw();
   };
 
+  /** The text of a place, with a button to drive there where that is possible. */
+  private describe(lines: (string | undefined)[], p: XY, name: string | null): HTMLElement {
+    const box = document.createElement("div");
+    for (const [i, line] of lines.entries()) {
+      if (!line) continue;
+      const row = document.createElement(i ? "div" : "strong");
+      row.textContent = line;
+      box.append(row);
+    }
+    if (this.onGo) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "go-button";
+      button.textContent = "Drive here";
+      button.addEventListener("click", () => {
+        this.map.closePopup();
+        this.onGo?.({ x: p.x, y: p.y }, name);
+      });
+      box.append(button);
+    }
+    return box;
+  }
+
   destroy(): void {
     window.removeEventListener("themechange", this.redraw);
     this.resize.disconnect();
+    this.gone = true;
     this.map.remove();
   }
 
@@ -236,8 +273,10 @@ export class WorldMap {
     if (!this.map.getBounds().pad(-0.1).contains(toLatLng(p.x, p.y))) this.map.panTo(toLatLng(p.x, p.y), { animate: false });
   }
 
+  /** Moves smoothly to a place that can be seen, and jumps to one far away: a flight there would only pass places by. */
   panTo(p: XY): void {
-    this.map.panTo(toLatLng(p.x, p.y), { animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches });
+    const to = toLatLng(p.x, p.y);
+    this.map.panTo(to, { animate: this.map.getBounds().contains(to) && !window.matchMedia("(prefers-reduced-motion: reduce)").matches });
   }
 
   setImages(images: MapImage[]): void {
@@ -266,7 +305,7 @@ export class WorldMap {
       el.style.cssText = "width:22px;height:22px;border-width:2px;border-radius:5px;border-color:#51606b";
       el.textContent = pointGlyph[p.type];
       L.marker(toLatLng(p.x, p.y), { icon: L.divIcon({ html: el, className: "", iconSize: [22, 22] }), title: p.label, alt: p.label, keyboard: false })
-        .on("click", (e) => (this.onPlace ? this.onPlace(p) : L.popup().setLatLng((e as L.LeafletMouseEvent).latlng).setContent(text(p.label)).openOn(this.map)))
+        .on("click", (e) => (this.onPlace ? this.onPlace(p) : L.popup(popup).setLatLng((e as L.LeafletMouseEvent).latlng).setContent(this.describe([p.label], p, p.label)).openOn(this.map)))
         .addTo(this.groups.points);
     }
   }
@@ -286,14 +325,9 @@ export class WorldMap {
     this.groups.sites.clearLayers();
     for (const s of sites) {
       const dot = L.circleMarker(toLatLng(s.x, s.y), { pane: "roads", radius: s.strong ? 7 : 5, color: "#fff", weight: 2, fillColor: "#0b5cad", fillOpacity: 1, bubblingMouseEvents: false });
-      const box = document.createElement("div");
-      for (const [i, line] of [s.title, ...s.lines].entries()) {
-        const row = document.createElement(i ? "div" : "strong");
-        row.textContent = line;
-        box.append(row);
-      }
+      const box = () => this.describe([s.title, ...s.lines], s, s.title);
       if (onClick) dot.bindTooltip(box).on("click", () => onClick(s));
-      else dot.bindPopup(box);
+      else dot.bindPopup(box, popup);
       dot.addTo(this.groups.sites);
     }
     this.named = sites.filter((s) => s.strong);
@@ -315,15 +349,8 @@ export class WorldMap {
       path.setAttribute("d", p.icon);
       svg.append(path);
       el.append(svg);
-      const box = document.createElement("div");
-      for (const [i, line] of [p.name, p.note].entries()) {
-        if (!line) continue;
-        const row = document.createElement(i ? "div" : "strong");
-        row.textContent = line;
-        box.append(row);
-      }
       L.marker(toLatLng(p.x, p.y), { icon: L.divIcon({ html: el, className: "", iconSize: [20, 20] }), title: `${p.label}: ${p.name}`, alt: `${p.label}: ${p.name}`, keyboard: false, zIndexOffset: -500 })
-        .bindPopup(box)
+        .bindPopup(() => this.describe([p.name, p.note], p, p.name), popup)
         .addTo(this.groups.places);
     }
     this.nameSites();
@@ -331,6 +358,7 @@ export class WorldMap {
 
   /** Writes the names of the large places, as long as they do not cover each other. */
   private nameSites = () => {
+    if (this.gone) return; // places can arrive in the same moment
     this.groups.names.clearLayers();
     const taken: { x: number; y: number; w: number }[] = [];
     for (const s of this.named) {

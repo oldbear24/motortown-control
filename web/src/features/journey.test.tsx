@@ -1,27 +1,117 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { type ComponentProps, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Order } from "../types";
 import { type Earning, perHour } from "./analytics/earnings";
 import { nextPart } from "./challenges/ChallengesPage";
 import { Cockpit } from "./cockpit/Cockpit";
-import { type AskWay, type History, type Way, angle, chooseTarget, follow, gaps, trend } from "./cockpit/guide";
+import { findPlaces } from "./cockpit/Destinations";
+import type { Cb, CbMessage } from "./cockpit/CbRadio";
+import { type AskWay, type Choice, type History, type Way, Upkeep, angle, cancel, chooseTarget, destination, driveTo, follow, gaps, noChoice, trend } from "./cockpit/guide";
 import { History as DriveHistory } from "./driving/History";
 import { type Recorded, compare, dots, placeAt } from "./driving/replay";
 import { candidates, onward, rate } from "./jobs/next";
+import type { WorldMap } from "./map/worldMap";
 import { economyOf } from "./production/economy";
 
 const job = { id: "j1", loadedAt: "", fromName: "Mine", fromX: 0, fromY: 0, toName: "Mill", toX: 1000, toY: 0, cargoName: "Coal", amount: 30 };
 const way: Way = { name: "Mine", x: 200, y: -300, lengthM: 500, road: true, path: [[0, 0], [100, 0], [200, 0], [200, -300]], turns: [{ atM: 200, x: 200, y: 0, to: "left" }] };
 
+const low = [{ kind: "low_fuel" }];
+const bridge = { x: 10.4, y: -20, label: "Bridge" };
+
+/** The second screen with its choice, as both pages keep it. */
+function Screen(props: Partial<ComponentProps<typeof Cockpit>>) {
+  const [choice, setChoice] = useState<Choice>(noChoice);
+  return <Cockpit m={{}} me={null} mates={[]} rangeM={null} warnings={null} status="Live" onMap={() => undefined} onClose={() => undefined} choice={choice} onChoice={setChoice} {...props} />;
+}
+
 describe("navigation", () => {
-  it("leads to the job, and to fuel when it gets low", () => {
-    expect(chooseTarget("auto", undefined, null, false)).toBeNull();
-    expect(chooseTarget("auto", job, [], false)).toMatchObject({ what: "Load at", to: { label: "Mine" } });
-    expect(chooseTarget("auto", { ...job, loadedAt: "2026-12-29 10:00:00.000Z" }, [{ kind: "tire_worn" }], false)).toMatchObject({ what: "Deliver to", to: { label: "Mill" } });
-    expect(chooseTarget("auto", job, [{ kind: "low_fuel" }], false)).toMatchObject({ nearest: "fuel" });
-    expect(chooseTarget("job", job, [{ kind: "low_fuel" }], false)).toMatchObject({ what: "Load at" });
-    expect(chooseTarget("fuel", job, [], true)).toMatchObject({ nearest: "charger", what: "Charge at" });
+  // The same cases test the app (internal/agent/voice/voice_test.go).
+  it("leads to fuel, to a chosen place and to the job", () => {
+    const key = (c: Partial<Choice>, j: typeof job | undefined, warnings: { kind: string }[] | null, electric = false) => chooseTarget({ ...noChoice, ...c }, j, warnings, electric)?.key ?? "";
+    expect([key({}, undefined, null), key({}, job, null), key({}, job, low), key({ fuel: "no" }, job, low), key({ fuel: "now" }, job, null, true), key({ fuel: "no" }, undefined, low), key({ off: "j1" }, job, null), key({ off: "earlier" }, job, null)])
+      .toEqual(["", "j1-from", "fuel", "j1-from", "charger", "", "", "j1-from"]);
+    expect([key({ to: bridge }, undefined, null), key({ to: bridge }, job, null), key({ to: bridge }, job, low), key({ to: bridge, off: "j1" }, job, null)]).toEqual(["to-10,-20", "to-10,-20", "fuel", "to-10,-20"]);
+  });
+  it("cancels what is shown and returns to what was behind it", () => {
+    const next = (c: Choice) => {
+      const target = chooseTarget(c, job, low, false);
+      return target && { what: target.what, after: cancel(c, target, low, job) };
+    };
+    const chosen = driveTo(noChoice, bridge, low);
+    expect(next({ ...chosen, fuel: "now" })).toEqual({ what: "Refuel at", after: chosen });
+    expect(next(chosen)?.what).toBe("Drive to");
+    const toJob = next(chosen)?.after ?? noChoice;
+    expect(next(toJob)?.what).toBe("Load at");
+    expect(next(next(toJob)?.after ?? noChoice)).toBeNull();
+    expect(cancel({ ...noChoice, fuel: "now" }, { key: "fuel", what: "Refuel at", nearest: "fuel" }, [], undefined)).toEqual(noChoice); // it may still warn later
+  });
+  it("ends a choice when it is fulfilled", () => {
+    const u = new Upkeep();
+    let c: Choice = { ...noChoice, fuel: "no" };
+    expect([14, 12, null, 16, 17, 80].map((f) => (c = u.next(c, f, { x: 0, y: 0 })).fuel)).toEqual(["no", "no", "no", "no", "auto", "auto"]);
+    c = { ...noChoice, to: { x: 1000, y: 0, label: "Bridge" } };
+    expect([0, 900, 1300, 1501].map((x) => !!(c = u.next(c, null, { x, y: 0 })).to)).toEqual([true, true, true, false]);
+    c = { ...noChoice, to: { x: 1000, y: 0, label: "Bridge" } };
+    expect(u.next(c, null, { x: 1600, y: 0 })).toBe(c);
+  });
+  it("gives every destination a name that the server accepts", () => {
+    expect(destination({ x: 1, y: 2 }, null)).toEqual({ x: 1, y: 2, label: "the chosen point" });
+    expect(new TextEncoder().encode(destination({ x: 1, y: 2 }, "ř".repeat(80)).label).length).toBe(80);
+  });
+  it("finds places by name and kind, the nearest first", () => {
+    const places = [{ kind: "town", name: "Železná Ruda", x: 900, y: 0 }, { kind: "fuel", name: "Ruda pump", x: 100, y: 0 }, { kind: "fuel", name: "Harbour", x: 50, y: 0 }];
+    const names = (text: string, kind = "") => findPlaces(places, text, kind, { x: 0, y: 0 }).map((p) => p.name);
+    expect([names(""), names("ruda"), names("zelezna"), names("fuel ruda"), names("", "fuel"), names("nowhere")])
+      .toEqual([["Harbour", "Ruda pump", "Železná Ruda"], ["Ruda pump", "Železná Ruda"], ["Železná Ruda"], ["Ruda pump"], ["Harbour", "Ruda pump"], []]);
+  });
+  it("leads to a place that was searched, and fuel can be cancelled without a job", async () => {
+    localStorage.clear();
+    const ask = vi.fn<AskWay>(({ to }) => Promise.resolve({ way: { ...way, name: to?.label ?? "Pump 7" } }));
+    const places = [{ kind: "town", name: "Northtown", x: 900, y: 0 }, { kind: "garage", name: "Our yard", x: 100, y: 0 }];
+    render(<QueryClientProvider client={new QueryClient()}><Screen me={{ x: 50, y: 0, headingDeg: 0 }} ask={ask} places={places} measure={() => Promise.resolve({ distances: [{ m: 1400, road: true }, { m: 2000, road: false }] })} /></QueryClientProvider>);
+    expect(screen.queryByRole("status", { name: "Navigation" })).toBeNull();
+    fireEvent.click(screen.getByText("Nearest fuel"));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Navigation" }).textContent).toContain("Refuel at Pump 7"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel fuel" }));
+    expect(screen.queryByRole("status", { name: "Navigation" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Destination" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: /Our yard/ }).textContent).toContain("1.4 km"));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "north" } });
+    expect(screen.queryByRole("button", { name: /Our yard/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Northtown/ }));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Navigation" }).textContent).toContain("Drive to Northtown"));
+    expect(ask.mock.lastCall?.[0]).toMatchObject({ to: { x: 900, y: 0, label: "Northtown" } });
+    expect(screen.queryByRole("searchbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel destination" }));
+    expect(screen.queryByRole("status", { name: "Navigation" })).toBeNull();
+  });
+  it("lets go of the map when another view is chosen", () => {
+    localStorage.setItem("fleet.cockpit", "map");
+    vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+    const canvas = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    const maps: (WorldMap | null)[] = [];
+    const onMap = (map: WorldMap | null) => void maps.push(map);
+    render(<QueryClientProvider client={new QueryClient()}><Screen ask={() => Promise.resolve({ way })} onMap={onMap} /></QueryClientProvider>);
+    const map = maps.at(-1);
+    expect(map).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Destination" }));
+    expect(maps.at(-1)).toBeNull();
+    expect(() => map?.setPlaces([{ kind: "town", name: "Northtown", x: 0, y: 0, label: "Towns" }])).not.toThrow();
+    canvas.mockRestore();
+    vi.unstubAllGlobals();
+    localStorage.clear();
+  });
+  it("says that a way needs a drive", () => {
+    localStorage.clear();
+    render(<QueryClientProvider client={new QueryClient()}><Screen job={job} ask={() => Promise.resolve({ way })} /></QueryClientProvider>);
+    expect(screen.getByRole("status", { name: "Navigation" }).textContent).toBe("Load at Mine. The way appears while you drive.");
+  });
+  it("names what the job needs", () => {
+    expect(chooseTarget(noChoice, job, [], false)).toMatchObject({ what: "Load at", to: { label: "Mine" } });
+    expect(chooseTarget(noChoice, { ...job, loadedAt: "2026-12-29 10:00:00.000Z" }, [{ kind: "tire_worn" }], false)).toMatchObject({ what: "Deliver to", to: { label: "Mill" } });
   });
   it("knows the place on the way and the next turn", () => {
     const p = follow(way, { x: 60, y: 8 });
@@ -41,7 +131,7 @@ describe("navigation", () => {
     const ask = vi.fn<AskWay>(() => Promise.resolve({ way }));
     const client = new QueryClient();
     const at = (x: number, y: number, headingDeg = 0) => (
-      <QueryClientProvider client={client}><Cockpit m={{}} me={{ x, y, headingDeg }} mates={[]} rangeM={null} warnings={null} job={job} status="Live" ask={ask} measure={undefined} onMap={() => undefined} onClose={() => undefined} /></QueryClientProvider>
+      <QueryClientProvider client={client}><Screen me={{ x, y, headingDeg }} job={job} ask={ask} /></QueryClientProvider>
     );
     const view = render(at(50, 0));
     await waitFor(() => expect(screen.getByRole("status", { name: "Navigation" }).textContent).toContain("150 m: Turn left"));
@@ -56,7 +146,54 @@ describe("navigation", () => {
     expect(ask.mock.lastCall?.[0]).toEqual({ from: { x: 50, y: 200 }, to: { x: 0, y: 0, label: "Mine" } });
     fireEvent.click(screen.getByText("Nearest fuel"));
     await waitFor(() => expect(ask.mock.lastCall?.[0]).toMatchObject({ nearest: "fuel" }));
-    expect(screen.getByText("Back to the job")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel fuel" }));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Navigation" }).textContent).toContain("Load at"));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel directions" }));
+    expect(screen.queryByRole("status", { name: "Navigation" })).toBeNull();
+    fireEvent.click(screen.getByText("Way to the job"));
+    expect(screen.getByRole("status", { name: "Navigation" })).toBeTruthy();
+  });
+});
+
+describe("CB radio", () => {
+  const said = (id: string, text: string, more: Partial<CbMessage> = {}): CbMessage => ({ id, channel: 19, from: "Anna", own: false, text, signal: 7, at: "2026-12-31T10:00:00Z", ...more });
+  const old = said("a", "An old message");
+  it("shows and reads what is heard on the tuned channel", async () => {
+    localStorage.clear();
+    const say = vi.fn<(text: string) => void>();
+    const talk = vi.fn<Cb["talk"]>(() => Promise.resolve({ inRange: 0 }));
+    const set = vi.fn();
+    const at = (messages: CbMessage[] | undefined, channel = 19) => (
+      <QueryClientProvider client={client}><Screen me={{ x: 0, y: 0, headingDeg: 0 }} cb={{ on: true, channel, set, messages, talk }} voice={{ on: true, set: () => undefined, say }} /></QueryClientProvider>
+    );
+    const client = new QueryClient();
+    const view = render(at(undefined));
+    act(() => view.rerender(at([old])));
+    expect(say).not.toHaveBeenCalled();
+    act(() => view.rerender(at([old, said("b", "10-4 … buddy", { signal: 3 }), said("c", "Elsewhere", { channel: 7 }), said("d", "My words", { own: true, signal: null }), said("e", "…")])));
+    expect(say.mock.calls.flat()).toEqual(["Anna on the CB: ten 4 … buddy"]);
+    expect(screen.getByRole("status", { name: "Heard on the CB" }).textContent).toContain("Anna");
+    fireEvent.click(screen.getByRole("button", { name: "CB" }));
+    expect(screen.queryByRole("status", { name: "Heard on the CB" })).toBeNull();
+    const log = screen.getByRole("list", { name: "Heard on this channel" }).textContent;
+    expect(log).toContain("An old message");
+    expect(log).toContain("lost in the noise");
+    expect(log).not.toContain("Elsewhere");
+    fireEvent.click(screen.getByRole("button", { name: /^10-4/ }));
+    await waitFor(() => expect(screen.getByRole("status", { name: "Transmission" }).textContent).toBe("Nobody is in range."));
+    expect(talk).toHaveBeenCalledWith(19, "10-4");
+    fireEvent.click(screen.getByRole("button", { name: "Channel up" }));
+    expect(set).toHaveBeenCalledWith({ channel: 20 });
+    act(() => view.rerender(at([old], 40)));
+    fireEvent.click(screen.getByRole("button", { name: "Channel up" }));
+    expect(set).toHaveBeenLastCalledWith({ channel: 1 });
+  });
+  it("is not on the screen of somebody else", () => {
+    localStorage.setItem("fleet.cockpit", "cb");
+    render(<QueryClientProvider client={new QueryClient()}><Screen /></QueryClientProvider>);
+    expect(screen.queryByRole("button", { name: "CB" })).toBeNull();
+    expect(screen.getByText("Coolant")).toBeTruthy();
+    localStorage.clear();
   });
 });
 

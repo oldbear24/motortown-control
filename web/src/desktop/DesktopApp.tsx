@@ -4,21 +4,22 @@ import { type Theme, applyTheme, currentTheme } from "../app/theme";
 import { Button, Check, Empty, Input, Loaded, Notice, Page, Panel, Select, Status, Table, cx, useFeedback } from "../components/ui";
 import { type ConditionTrip, Change, ConditionView, tripDate, worst } from "../features/condition/ConditionView";
 import { Cockpit } from "../features/cockpit/Cockpit";
-import type { AskWay, Mate, Measure, Mode } from "../features/cockpit/guide";
+import type { Cb } from "../features/cockpit/CbRadio";
+import { type AskWay, type Mate, type Measure, destination, driveTo } from "../features/cockpit/guide";
 import { Dashboard } from "../features/driving/Dashboard";
 import { History } from "../features/driving/History";
 import { TripStatsPanel } from "../features/driving/TripStats";
 import { Warnings } from "../features/driving/Warnings";
 import { jobText, progress } from "../features/jobs/jobs";
 import { PlaceToggles, usePlaces } from "../features/map/places";
-import { WorldMapView, useWorldMap } from "../features/map/WorldMapView";
+import { WorldMapView, useMapGo, useWorldMap } from "../features/map/WorldMapView";
 import type { VehicleMarker, WorldMap, XY } from "../features/map/worldMap";
 import { methodText, segments } from "../features/trips/track";
 import { corners, firstView } from "../lib/coords";
 import { age, dateTime, distance, duration, num, withUnit } from "../lib/format";
 import { ageSeconds, defaultThresholds, describe, freshness } from "../lib/freshness";
 import type { TrackPoint } from "../types";
-import { type AppState, type LiveSample, type LocalOrder, type LocalTrip, local, useAppState, useHistory, useLive, useLocalOrders, useLocalWorld, useRoads, useTeam, useTrack, useTrips, useVoiceInfo } from "./local";
+import { type AppState, type LiveSample, type LocalOrder, type LocalTrip, local, useAppState, useCb, useHistory, useLive, useLocalOrders, useLocalWorld, useRoads, useSetGuide, useTeam, useTrack, useTrips, useVoiceInfo } from "./local";
 import { UpdateNotice, UpdateSettings } from "./Updates";
 
 const none: TrackPoint[] = [];
@@ -31,7 +32,7 @@ export function DesktopApp() {
   const [view, setView] = useState<View>("drive");
   const [trip, setTrip] = useState("");
   const [cockpit, setCockpit] = useState(false);
-  if (cockpit) return <LocalCockpit connected={state.data?.connected === true} voice={state.data?.settings.voice === true} close={() => setCockpit(false)} />;
+  if (cockpit && state.data) return <LocalCockpit s={state.data} close={() => setCockpit(false)} />;
   return (
     <div className="flex h-dvh flex-col sm:flex-row">
       <aside className="shrink-0 bg-[#0b5cad] p-2 sm:w-56">
@@ -56,7 +57,7 @@ export function DesktopApp() {
               <>
                 {view === "drive" && <DriveView s={s} openCockpit={() => setCockpit(true)} />}
                 {view === "jobs" && <JobsView s={s} />}
-                {view === "map" && <MapView s={s} />}
+                {view === "map" && <MapView s={s} openCockpit={() => setCockpit(true)} />}
                 {view === "trips" && <TripsView open={trip} setOpen={setTrip} />}
                 {view === "condition" && <CarView show={(id) => { setTrip(id); setView("trips"); }} />}
                 {view === "connect" && <ConnectView s={s} />}
@@ -105,14 +106,21 @@ async function setVoice(on: boolean): Promise<void> {
 const askWay: AskWay = (body) => local("POST", "/navigation", body);
 const measure: Measure = (pairs) => local("POST", "/distances", { pairs });
 
-// The program behind the window speaks, so it has to know what the driver has chosen here.
-const tellMode = (mode: Mode) => void local("POST", "/voice/mode", { mode }).catch(() => undefined);
+const talk: Cb["talk"] = (channel, text) => local("POST", "/cb", { channel, text });
 
-function LocalCockpit({ connected, voice: on, close }: { connected: boolean; voice: boolean; close: () => void }) {
+function LocalCockpit({ s, close }: { s: AppState; close: () => void }) {
+  const { connected } = s;
+  const { voice: on, cb: radioOn, cbChannel } = s.settings;
   const client = useQueryClient();
   const { fail } = useFeedback();
   const voice = useMemo(() => ({ on, set: (next: boolean) => void setVoice(next).then(() => client.invalidateQueries({ queryKey: ["state"] }), fail) }), [on, client, fail]);
-  useEffect(() => () => tellMode("auto"), []);
+  const setGuide = useSetGuide();
+  const heard = useCb(connected);
+  const cb: Cb = {
+    on: radioOn, channel: cbChannel, messages: heard.data, talk: (channel, text) => talk(channel, text).finally(() => void heard.refetch()), problem: heard.isError ? "The CB is not available at the moment." : undefined,
+    set: (next) => void local("POST", "/settings", { cb: next.on, cbChannel: next.channel }).then(() => client.invalidateQueries({ queryKey: ["state"] }), fail),
+  };
+  const world = useLocalWorld();
   const live = useLive();
   const orders = useLocalOrders(connected);
   const team = useTeam(connected);
@@ -135,7 +143,8 @@ function LocalCockpit({ connected, voice: on, close }: { connected: boolean; voi
   }, [close]);
   return (
     <Cockpit m={fresh && sample ? sample : {}} vehicle={sample?.vehicleRef} me={me} mates={mates} rangeM={live.data?.rangeM} warnings={live.data?.warnings} job={job} status={fresh ? "Live" : "Waiting for the game"}
-      ask={connected ? askWay : undefined} measure={connected ? measure : undefined} voice={voice} onMode={tellMode} onMap={setMap} onClose={close} />
+      ask={connected ? askWay : undefined} measure={connected ? measure : undefined} voice={voice}
+      choice={s.guide} onChoice={(c) => void setGuide(c).catch(fail)} places={world.data?.places} cb={connected ? cb : undefined} onMap={setMap} onClose={close} />
   );
 }
 
@@ -201,6 +210,8 @@ function JobsView({ s }: { s: AppState }) {
 }
 
 function DriveView({ s, openCockpit }: { s: AppState; openCockpit: () => void }) {
+  const setGuide = useSetGuide();
+  const { fail } = useFeedback();
   const live = useLive();
   const orders = useLocalOrders(s.connected);
   const job = orders.data?.orders.find((o) => o.mine);
@@ -227,6 +238,14 @@ function DriveView({ s, openCockpit }: { s: AppState; openCockpit: () => void })
   return (
     <Page title="Driving" actions={<Button onClick={openCockpit}>Large gauges</Button>}>
       <Warnings list={fresh ? live.data?.warnings : null} />
+      {s.guide.to && (
+        <Panel title="Destination">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="font-semibold">{s.guide.to.label}{sample.position && <span className="font-normal text-soft">, {distance(Math.hypot(s.guide.to.x - sample.position.x, s.guide.to.y - sample.position.y))} in a straight line</span>}</p>
+            <Button onClick={() => void setGuide({ ...s.guide, to: null }).catch(fail)}>Cancel destination</Button>
+          </div>
+        </Panel>
+      )}
       {job && <Panel title="My job"><p className="font-semibold">{jobText(job)}</p><p className="text-soft">{progress(job)}</p></Panel>}
       <Dashboard cargoName={job?.loadedAt ? job.cargoName : undefined} rangeM={fresh ? live.data?.rangeM : null} title={sample.vehicleRef?.name || "Unknown vehicle"} subtitle={sample.moneyBalance == null ? "" : `Your money: ${num(sample.moneyBalance)}`} m={fresh ? sample : {}} vehicle={sample.vehicleRef} position={fresh ? sample.position : null} status={fresh ? <Status tone={sample.paused ? "warn" : "good"}>{sample.paused ? "Game paused" : (sample.speedKmh ?? 0) >= 2 ? "Driving" : "Stopped"}</Status> : <Status tone="idle">Not driving now</Status>} />
       <History title="Last 10 minutes" points={history.data ?? none} />
@@ -248,9 +267,15 @@ function GameSettings({ port }: { port: string }) {
   );
 }
 
-function MapView({ s }: { s: AppState }) {
+function MapView({ s, openCockpit }: { s: AppState; openCockpit: () => void }) {
   const [map, setMap] = useWorldMap();
   const live = useLive();
+  const setGuide = useSetGuide();
+  const { fail } = useFeedback();
+  const { guide, connected } = s;
+  const warnings = live.data?.warnings;
+  const go = useCallback((p: XY, name: string | null) => void setGuide(driveTo(guide, destination(p, name), warnings)).then(openCockpit, fail), [setGuide, guide, warnings, openCockpit, fail]);
+  useMapGo(map, connected ? go : undefined); // the server knows the roads
   const roads = useRoads("/roads");
   const teamRoads = useRoads("/team/roads", s.connected);
   const team = useTeam(s.connected);

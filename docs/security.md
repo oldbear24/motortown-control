@@ -54,6 +54,9 @@ use a long password. The server never opens a browser. Whoever can read the log 
 - Whoever sends the money balance shows it to the organization, and also every single change with what it was probably for. It is off by default.
 - Learned speeds are kept by driver, but only the server reads them. They are deleted with the account.
 - Navigation sends the position of the vehicle to the own server even if it is hidden from other members. It is used for the answer and not stored.
+- Messages on the CB radio reach only members who drive within range and share their position. Every listener has an own copy, as it was heard, and nobody can
+  read the copy of somebody else. The channel is no secret: the server sends all channels, and the page shows the chosen one. Messages are deleted after 12 hours
+  and are not part of the export. The signal tells a listener roughly how far away the speaker is.
 - Organizations can add images to their map. The project does not check whether they are allowed to use them.
 - PocketBase 0.40 contains `disintegration/imaging`, which can crash on crafted TIFF files; no fix exists. TIFF uploads are
   not accepted, and only administrators can upload images.

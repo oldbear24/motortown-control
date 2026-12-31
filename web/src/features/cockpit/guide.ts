@@ -24,29 +24,101 @@ export interface Way extends XY {
   /** Part of the way on which somebody has driven before, from 0 to 1. */
   measured?: number;
 }
-export type Mode = "auto" | "job" | "fuel";
+export interface Destination extends XY {
+  label: string;
+}
+/** What the driver wants. The app has the same rules (internal/agent/voice/guide.go). */
+export interface Choice {
+  /** A place of their own choice, which goes before the job. */
+  to: Destination | null;
+  /** Lead to fuel when it gets low, now, or not even when it is low. */
+  fuel: "auto" | "now" | "no";
+  /** The job whose way is not wanted. The next job leads again. */
+  off: string;
+}
+export const noChoice: Choice = { to: null, fuel: "auto", off: "" };
 export interface Target {
   /** Changes when another way is needed. */
   key: string;
-  what: "Load at" | "Deliver to" | "Refuel at" | "Charge at";
-  to?: XY & { label: string };
+  what: "Load at" | "Deliver to" | "Drive to" | "Refuel at" | "Charge at";
+  to?: Destination;
   nearest?: "fuel" | "charger";
 }
 type Job = Pick<Order, "id" | "loadedAt" | "fromName" | "fromX" | "fromY" | "toName" | "toX" | "toY">;
 
 const fuelWarnings = new Set(["low_fuel", "fuel_range"]);
+type Kinds = Pick<Warning, "kind">[] | null | undefined;
+const isLow = (warnings: Kinds) => !!warnings?.some((w) => fuelWarnings.has(w.kind));
 
-/** Where the driver has to go: to the job, or to a fuel station when the fuel gets low. */
-export function chooseTarget(mode: Mode, job: Job | undefined, warnings: Pick<Warning, "kind">[] | null | undefined, electric: boolean): Target | null {
-  if (mode === "fuel" || (mode === "auto" && warnings?.some((w) => fuelWarnings.has(w.kind)))) {
+/** Where the driver has to go: to fuel, to the chosen place or to the job. */
+export function chooseTarget(choice: Choice, job: Job | undefined, warnings: Kinds, electric: boolean): Target | null {
+  if (choice.fuel === "now" || (choice.fuel === "auto" && isLow(warnings))) {
     const nearest = electric ? "charger" : "fuel";
     return { key: nearest, what: electric ? "Charge at" : "Refuel at", nearest };
   }
-  if (!job) return null;
+  if (choice.to) return { key: `to-${Math.round(choice.to.x)},${Math.round(choice.to.y)}`, what: "Drive to", to: choice.to };
+  if (!job || choice.off === job.id) return null;
   return job.loadedAt
     ? { key: `${job.id}-to`, what: "Deliver to", to: { x: job.toX, y: job.toY, label: job.toName } }
     : { key: `${job.id}-from`, what: "Load at", to: { x: job.fromX, y: job.fromY, label: job.fromName } };
 }
+
+/** The choice after the driver has cancelled the way that is shown. The one behind it comes back. */
+export function cancel(choice: Choice, target: Target, warnings: Kinds, job: Pick<Job, "id"> | undefined): Choice {
+  if (target.nearest) return { ...choice, fuel: isLow(warnings) ? "no" : "auto" };
+  return choice.to ? { ...choice, to: null } : { ...choice, off: job?.id ?? "" };
+}
+/** The choice after a place was chosen. Whoever chooses one wants to go there, even if the fuel is low. */
+export const driveTo = (choice: Choice, to: Destination, warnings: Kinds): Choice => ({ ...choice, to, fuel: isLow(warnings) ? "no" : "auto" });
+
+const longest = 80; // bytes, a limit of the server
+/** A place with a name that the server accepts. */
+export function destination(p: XY, name: string | null): Destination {
+  let label = (name ?? "").trim() || "the chosen point";
+  while (new TextEncoder().encode(label).length > longest) label = [...label].slice(0, -1).join("");
+  return { x: p.x, y: p.y, label };
+}
+
+const thereM = 120;
+const awayM = 500;
+const refuelled = 5; // percent more than before
+/**
+ * Ends a choice when it has been fulfilled: a place after the driver was there and drives
+ * on, and fuel after refuelling.
+ */
+export class Upkeep {
+  private lowest: number | null = null;
+  private at: Destination | null = null;
+  private arrived = false;
+
+  next(choice: Choice, fuelPercent: number | null | undefined, me: XY): Choice {
+    let { fuel, to } = choice;
+    if (fuel === "auto") this.lowest = null;
+    else if (fuelPercent != null) {
+      if (this.lowest !== null && fuelPercent >= this.lowest + refuelled) [fuel, this.lowest] = ["auto", null];
+      else this.lowest = Math.min(this.lowest ?? fuelPercent, fuelPercent);
+    }
+    if (to?.x !== this.at?.x || to?.y !== this.at?.y) [this.at, this.arrived] = [to, false];
+    if (to) {
+      const d = Math.hypot(to.x - me.x, to.y - me.y);
+      this.arrived ||= d < thereM;
+      if (this.arrived && d > awayM) [to, this.at, this.arrived] = [null, null, false];
+    }
+    return fuel === choice.fuel && to === choice.to ? choice : { ...choice, fuel, to };
+  }
+}
+
+const choiceKey = "fleet.guide";
+/** The choice of this browser tab. The map and the second screen share it. */
+export function storedChoice(company: string): Choice {
+  try {
+    const c = JSON.parse(sessionStorage.getItem(`${choiceKey}.${company}`) ?? "null") as Choice | null;
+    return c ? { ...noChoice, ...c } : noChoice;
+  } catch {
+    return noChoice;
+  }
+}
+export const storeChoice = (company: string, choice: Choice) => sessionStorage.setItem(`${choiceKey}.${company}`, JSON.stringify(choice));
 
 export interface Progress {
   /** Distance from the way. */

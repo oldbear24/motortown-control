@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Account, costs, income, profit, profitPerHour } from "./analytics/accounts";
 import { Cockpit } from "./cockpit/Cockpit";
-import type { AskWay, Way } from "./cockpit/guide";
+import { type AskWay, type Way, noChoice } from "./cockpit/guide";
 import { type Badge, type Goal, goalState, goalTitle, levelOf } from "./goals/goals";
 import { type Candidate, rate } from "./jobs/next";
 import { amountText, nearestName } from "./map/Problems";
@@ -109,9 +109,9 @@ describe("voice and arrival on the second screen", () => {
     const say = vi.fn<(text: string) => void>();
     const client = new QueryClient();
     const hot = [{ kind: "coolant_high", severity: "warning" as const, message: "The coolant is getting hot: 101 °C." }];
-    const mode = vi.fn();
+    const choose = vi.fn();
     const at = (x: number, on: boolean) => (
-      <QueryClientProvider client={client}><Cockpit m={{ speedKmh: 50 }} me={{ x, y: 0, headingDeg: 0 }} mates={[]} rangeM={null} warnings={hot} job={job} status="Live" ask={ask} measure={undefined} voice={{ on, set: () => undefined, say }} onMode={mode} onMap={() => undefined} onClose={() => undefined} /></QueryClientProvider>
+      <QueryClientProvider client={client}><Cockpit m={{ speedKmh: 50 }} me={{ x, y: 0, headingDeg: 0 }} mates={[]} rangeM={null} warnings={hot} job={job} status="Live" ask={ask} measure={undefined} voice={{ on, set: () => undefined, say }} choice={noChoice} onChoice={choose} onMap={() => undefined} onClose={() => undefined} /></QueryClientProvider>
     );
     const view = render(at(500, false));
     const sign = () => screen.getByRole("status", { name: "Navigation" }).textContent;
@@ -125,7 +125,7 @@ describe("voice and arrival on the second screen", () => {
     expect(say.mock.lastCall).toEqual(["You have arrived at Mine."]);
     expect(screen.getByRole("button", { name: "Voice on" })).toBeTruthy();
     fireEvent.click(screen.getByText("Nearest fuel"));
-    expect(mode).toHaveBeenCalledWith("fuel");
+    expect(choose).toHaveBeenCalledWith({ ...noChoice, fuel: "now" });
   });
   it("writes estimated times in minutes", () => {
     expect([20, 95, 3600, 4300].map(minutes)).toEqual(["less than a minute", "2 min", "1 h", "1 h 12 min"]);

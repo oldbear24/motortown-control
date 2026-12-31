@@ -238,6 +238,16 @@ func (c *Client) Distances(ctx context.Context, in json.RawMessage) (out json.Ra
 	return out, c.post(ctx, "/agents/distances", true, in, &out)
 }
 
+// Radio returns the latest messages that the driver has heard on the CB radio.
+func (c *Client) Radio(ctx context.Context) (out json.RawMessage, err error) {
+	return out, c.get(ctx, "/agents/cb", true, &out)
+}
+
+// Talk sends a message on the CB radio.
+func (c *Client) Talk(ctx context.Context, in json.RawMessage) (out json.RawMessage, err error) {
+	return out, c.post(ctx, "/agents/cb", true, in, &out)
+}
+
 // ChangeOrder applies an action to a job.
 func (c *Client) ChangeOrder(ctx context.Context, id, action string) error {
 	return c.post(ctx, "/agents/orders/"+url.PathEscape(id)+"/"+url.PathEscape(action), true, struct{}{}, nil)

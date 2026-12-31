@@ -63,7 +63,8 @@ the app**; nothing is read from the game server, and everybody can hide their ow
 | What a delivery earned, and what fuel, tolls and repairs cost | Estimated from your balance if you share it; the game reports no payments |
 | Travel times and arrival | From your own drives on these roads |
 | Laps | Those that the game times in races, time attacks and autocross. It does not name its tracks |
-| Navigation with turns | Along known roads. One-way roads and bridges are only known if the world file has them |
+| CB radio | Short messages between members who drive near each other. It is part of this project, not of the game |
+| Navigation with turns | To any place, along known roads. One-way roads and bridges are only known if the world file has them |
 | Road distances | For roads that members have driven, or with road data you import; otherwise straight lines, labelled as such |
 | Map of the game world | Draws itself from the roads you drive. The game's own map is not included; you can import images or a [world file](docs/map-import.md#world-file) that you may use |
 

@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/pocketbase/pocketbase/core"
+
 	"github.com/oldbear24/motortown-control/internal/agent/config"
+	"github.com/oldbear24/motortown-control/internal/agent/voice"
 	"github.com/oldbear24/motortown-control/internal/backend/kit"
 )
 
@@ -58,16 +61,42 @@ func TestVoiceLeadsTheDriver(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.eventually("the way to the job", said("Load at Mine. "))
-	if err := e.SetGuideMode("fuel"); err != nil {
+	if err := e.SetGuide(voice.Choice{Fuel: voice.FuelNow}); err != nil {
 		t.Fatal(err)
 	}
 	w.eventually("the way to fuel", said("Refuel at Pump 7. "))
-	if e.SetGuideMode("beer") == nil {
-		t.Fatal("an unknown mode was accepted")
+	if err := e.SetGuide(voice.Choice{To: &voice.Place{X: 0, Y: 80_000, Label: "Lighthouse"}}); err != nil {
+		t.Fatal(err)
+	}
+	w.eventually("the way to a chosen place", said("Drive to Lighthouse. "))
+	if e.SetGuide(voice.Choice{Fuel: "beer"}) == nil || e.Guide().To == nil {
+		t.Fatal("an unknown choice was accepted")
 	}
 	mu.Lock()
-	defer mu.Unlock()
-	if len(spoken) != 2 {
+	if len(spoken) != 3 {
 		t.Fatalf("%q", spoken)
+	}
+	mu.Unlock()
+
+	// The CB radio: only the tuned channel is read, and nothing that is older.
+	messages, err := w.env.App.FindCollectionByNameOrId("cb_messages")
+	if err != nil {
+		t.Fatal(err)
+	}
+	friend := w.env.User("Anna")
+	hear := func(channel int, text string) {
+		t.Helper()
+		m := core.NewRecord(messages)
+		m.Load(map[string]any{"company": company.Id, "user": w.owner.ID, "sender": friend.ID, "channel": channel, "text": text, "signal": 7})
+		if err := w.env.App.Save(m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(radioEvery + time.Second) // the first answer has arrived
+	hear(7, "wrong channel")
+	hear(19, "10-4 good buddy")
+	w.eventually("the message on channel 19", said("Anna on the CB: ten 4 good buddy"))
+	if said("wrong channel")() {
+		t.Fatal("another channel was read")
 	}
 }

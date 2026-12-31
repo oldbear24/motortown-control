@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-12-30. Specification: [`motor-town-claude-implementation-plan.md`](../motor-town-claude-implementation-plan.md).
+Last updated: 2026-12-31. Specification: [`motor-town-claude-implementation-plan.md`](../motor-town-claude-implementation-plan.md).
 
 ✅ done and tested · 🟡 built, a named check is open · ⛔ blocked · ⬜ not built
 
@@ -13,12 +13,13 @@ Last updated: 2026-12-30. Specification: [`motor-town-claude-implementation-plan
 | 2 – Map, fleet, routes | ✅ | |
 | 3 – Trips, analytics | ✅ | |
 | 4 – Multiplayer | 🟡 | Shared map ✅; public multiplayer run open; live AI data ⛔; dedicated server connector ⬜ |
-| 5 – Release | 🟡 | Version 0.7.0: image published, release is a draft; test on a clean Windows PC, Coolify run, one-hour load test |
+| 5 – Release | 🟡 | Version 0.8.0: image published, release is a draft; test on a clean Windows PC, Coolify run, one-hour load test |
 
 ## Requirement changes since the specification
 
 | Date | Change | Effect |
 |---|---|---|
+| 2026-12-31 | Navigation to any place, fuel can be cancelled, CB radio | Texts instead of voice, heard only in range, both chosen by the owner ([ADR 0013](decisions/0013-destinations-and-cb-radio.md)) |
 | 2026-12-30 | A picture of truck and trailers with the current cargo | On the driving pages and the second screen. The kind of vehicle is guessed from the name and the weight; the name of the cargo comes from the job |
 | 2026-12-30 | Weight on every wheel; state of trailer tyres | The weight comes from the wheel loads of the game. Trailer tyres are ⛔: the game does not send them ([evidence](telemetry-protocol.md#weight-on-the-wheels-2026-12-30)) |
 | 2026-12-29 | Jobs, warnings, driven distances, second screen, ranking, points of interest | Loading and unloading are derived from the weight; thresholds of our own are named in the code and the manual |
@@ -81,9 +82,11 @@ AI markers and status badges therefore do not exist. AI vehicles are fleet entri
 | Travel times: two drives, with and without cargo, the way back, unknown roads, calculated twice | Pass. On the real map, 4.4 km: 186 s estimated, 185 s driven |
 | Laps: late reports, pause, holes, joining later, disqualification, courses of one lap | Pass with simulated timers. **A real race has not been recorded yet** |
 | Voice: six whole drives with the same sentences in the app and on the website; speech of Windows into memory, without sound | Pass. **Not yet heard in the game** |
+| Destination: search, map, arrival, cancelling fuel, a destination and a job; kept while the window of the app is closed | Pass. **Not yet driven in the game** |
+| CB radio: in range, out of range, hidden position, parked, another organization, realtime, all roles, deletion after 12 hours | Pass. **Not yet used by two real drivers** |
 | Challenges: speeds up to 288 km/h, laps, shortcuts, autopilot, pause, respawn, holes | Pass |
 | Notifications: encryption against the example of RFC 8291, unknown services, ended subscriptions, shared devices | Pass. The worker shows a message in Chrome in CI. **Not yet sent to a real phone** |
-| Browser tests: 37, for the website, sign-in, maps, production, linking, history, goals, profit, laps, problem places, voice and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
+| Browser tests: 39, for the website, sign-in, maps, production, linking, history, goals, profit, laps, problem places, voice and the app from an offline drive to the website | Pass in Chrome on Windows; in CI with every change |
 | Whole path on Windows 11 with native-format packets | Pass (`scripts/smoke-test.ps1`) |
 | Docker image, Compose, restart with data, README quick start from one file, backup script | Pass in CI. Docker is not installed on the development PC |
 | The app with its real window: recording, upload, closing the window, second start | Pass on Windows in CI. The menu of the tray icon is not tested |

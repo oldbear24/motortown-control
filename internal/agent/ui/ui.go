@@ -18,6 +18,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/store"
 	"github.com/oldbear24/motortown-control/internal/agent/tray"
 	"github.com/oldbear24/motortown-control/internal/agent/update"
+	"github.com/oldbear24/motortown-control/internal/agent/voice"
 )
 
 // Handler answers the requests of the window.
@@ -78,7 +79,7 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 	post("/orders/{id}/{action}", func(r *http.Request) (any, error) {
 		return nil, e.ChangeOrder(r.Context(), r.PathValue("id"), r.PathValue("action"))
 	})
-	for path, ask := range map[string]func(context.Context, json.RawMessage) (json.RawMessage, error){"/navigation": e.Navigate, "/distances": e.Distances} {
+	for path, ask := range map[string]func(context.Context, json.RawMessage) (json.RawMessage, error){"/navigation": e.Navigate, "/distances": e.Distances, "/cb": e.Talk} {
 		post(path, func(r *http.Request) (any, error) {
 			var in json.RawMessage
 			if err := decode(r, &in); err != nil {
@@ -88,14 +89,13 @@ func New(e *runner.Engine, assets fs.FS, open func(string) error) *Handler {
 		})
 	}
 	post("/voice/test", func(*http.Request) (any, error) { e.TestVoice(); return nil, nil })
-	post("/voice/mode", func(r *http.Request) (any, error) {
-		var in struct {
-			Mode string `json:"mode"`
-		}
+	get("/cb", func(r *http.Request) (any, error) { return e.Radio(r.Context()) })
+	post("/guide", func(r *http.Request) (any, error) {
+		var in voice.Choice
 		if err := decode(r, &in); err != nil {
 			return nil, err
 		}
-		return nil, e.SetGuideMode(in.Mode)
+		return nil, e.SetGuide(in)
 	})
 	get("/voice", func(*http.Request) (any, error) { return speech.Info(), nil })
 	post("/connect", h.connect)
@@ -185,8 +185,8 @@ func (h *Handler) state(*http.Request) (any, error) {
 	return map[string]any{
 		"update": updates,
 		"status": h.Engine.Status(), "connected": cfg.Connected(), "lastServer": cfg.LastServer,
-		"unsentTrips": h.Engine.Store.Unsent(), "waitingForBrowser": waiting, "connectProblem": Sentence(problem),
-		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autoUpdate": cfg.AutoUpdate, "sound": cfg.Sound, "voice": cfg.Voice, "autostart": autostart, "autostartAvailable": tray.Available},
+		"guide": h.Engine.Guide(), "unsentTrips": h.Engine.Store.Unsent(), "waitingForBrowser": waiting, "connectProblem": Sentence(problem),
+		"settings": map[string]any{"port": port, "shareMoney": cfg.ShareMoney, "autoUpdate": cfg.AutoUpdate, "sound": cfg.Sound, "voice": cfg.Voice, "cb": cfg.CB, "cbChannel": cfg.CBChannel, "autostart": autostart, "autostartAvailable": tray.Available},
 	}, nil
 }
 
@@ -233,6 +233,8 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		AutoUpdate *bool   `json:"autoUpdate"`
 		Sound      *bool   `json:"sound"`
 		Voice      *bool   `json:"voice"`
+		CB         *bool   `json:"cb"`
+		CBChannel  *int    `json:"cbChannel"`
 	}
 	if err := decode(r, &in); err != nil {
 		return nil, err
@@ -252,6 +254,12 @@ func (h *Handler) settings(r *http.Request) (any, error) {
 		}
 		if in.Voice != nil {
 			c.Voice = *in.Voice
+		}
+		if in.CB != nil {
+			c.CB = *in.CB
+		}
+		if in.CBChannel != nil {
+			c.CBChannel = *in.CBChannel
 		}
 		if in.AutoUpdate != nil {
 			c.AutoUpdate = *in.AutoUpdate

@@ -139,6 +139,15 @@ export class Announcer {
   }
 }
 
+/**
+ * How a message on the CB radio is read aloud. Words that were lost in the noise become a
+ * pause. It is empty when nothing could be understood.
+ */
+export function spokenRadio(from: string, text: string): string {
+  if (!text.replace(/[…\s]/g, "")) return "";
+  return `${clean(from)} on the CB: ${clean(text).replace(/\b10-(\d)/g, "ten $1")}`;
+}
+
 export const canSpeak = () => "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
 
 /** Reads a sentence aloud with an English voice, if this device has one. */
@@ -150,6 +159,28 @@ export function speak(text: string): void {
   said.lang = voice?.lang ?? "en-GB";
   if (voice) said.voice = voice;
   speechSynthesis.speak(said);
+}
+
+/** The noise and the tone of a radio, before somebody speaks and after the own message. */
+export function squelch(): void {
+  if (!("AudioContext" in window)) return;
+  const audio = new AudioContext();
+  const start = audio.currentTime;
+  const noise = audio.createBufferSource();
+  const hiss = audio.createBuffer(1, audio.sampleRate * 0.16, audio.sampleRate);
+  const data = hiss.getChannelData(0);
+  for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+  noise.buffer = hiss;
+  const tone = audio.createOscillator();
+  tone.frequency.value = 1050;
+  for (const [source, volume, from, to] of [[noise, 0.05, 0, 0.16], [tone, 0.06, 0.16, 0.28]] as const) {
+    const gain = audio.createGain();
+    gain.gain.value = volume;
+    source.connect(gain).connect(audio.destination);
+    source.start(start + from);
+    source.stop(start + to);
+  }
+  tone.onended = () => void audio.close();
 }
 
 const pauseMs = 15 * 60_000;

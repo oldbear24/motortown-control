@@ -10,6 +10,7 @@ interface Kind {
   color?: string;
   on: boolean;
 }
+const pin = "M12 21c-4-5-6-8-6-11a6 6 0 0 1 12 0c0 3-2 6-6 11z";
 export const placeKinds: Record<string, Kind> = {
   town: { label: "Towns", on: true },
   landmark: { label: "Smaller places", on: false },
@@ -22,8 +23,16 @@ export const placeKinds: Record<string, Kind> = {
   parking: { label: "Parking", color: "#51606b", icon: "M8 20V4h5a4 4 0 0 1 0 9H8", on: false },
   house: { label: "Houses", color: "#8a5a00", icon: "M4 12l8-7 8 7M6 11v9h12v-9M10 20v-5h4v5", on: false },
   race_track: { label: "Race tracks", color: "#17232d", icon: "M5 21V4h14l-3 4 3 4H5", on: false },
+  site: { label: "Production sites", color: "#0b5cad", icon: "M4 20V10l5 3v-3l5 3V5h5v15z", on: false },
+  // Places that the organization has entered itself.
+  depot: { label: "Depots", color: "#17232d", icon: pin, on: true },
+  garage: { label: "Garages", color: "#17232d", icon: pin, on: true },
+  delivery: { label: "Delivery points", color: "#17232d", icon: pin, on: true },
+  bus_stop: { label: "Bus stops", color: "#17232d", icon: pin, on: true },
+  taxi: { label: "Taxi stands", color: "#17232d", icon: pin, on: true },
+  other: { label: "Other places", color: "#17232d", icon: pin, on: true },
 };
-const kindOf = (kind: string): Kind => placeKinds[kind] ?? { label: kind.charAt(0).toUpperCase() + kind.slice(1).replaceAll("_", " "), color: "#51606b", icon: "M12 21c-4-5-6-8-6-11a6 6 0 0 1 12 0c0 3-2 6-6 11z", on: false };
+export const kindOf = (kind: string): Kind => placeKinds[kind] ?? { label: kind.charAt(0).toUpperCase() + kind.slice(1).replaceAll("_", " "), color: "#51606b", icon: pin, on: false };
 
 const storeKey = "fleet.places";
 function stored(): Record<string, boolean> {

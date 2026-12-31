@@ -12,6 +12,7 @@ import (
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 
+	"github.com/oldbear24/motortown-control/internal/backend/cb"
 	"github.com/oldbear24/motortown-control/internal/backend/challenges"
 	"github.com/oldbear24/motortown-control/internal/backend/goals"
 	"github.com/oldbear24/motortown-control/internal/backend/integrations"
@@ -307,7 +308,7 @@ func (r *Runner) Purge(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	for table, before := range map[string]string{"notifications": cut(keepNotices), "audit_events": cut(keepAudit)} {
+	for table, before := range map[string]string{"notifications": cut(keepNotices), "audit_events": cut(keepAudit), "cb_messages": cut(cb.Keep)} {
 		if _, err := r.deleteBatches(`DELETE FROM {{`+table+`}} WHERE [[id]] IN (
 			SELECT [[id]] FROM {{`+table+`}} WHERE [[created]] < {:before} LIMIT {:batch})`, before); err != nil {
 			return err

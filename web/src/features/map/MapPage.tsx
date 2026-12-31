@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import { useApp } from "../../app/context";
 import { Button, Check, Status, cx } from "../../components/ui";
 import { useCollection, useNow } from "../../lib/data";
 import { age, distance, withUnit } from "../../lib/format";
 import { ageSeconds, describe, freshness } from "../../lib/freshness";
 import type { LiveState, Vehicle } from "../../types";
+import { destination, driveTo, storeChoice, storedChoice } from "../cockpit/guide";
 import { recipeText, useEconomy } from "../production/economy";
-import { WorldMapView, useWorldMap } from "./WorldMapView";
+import { WorldMapView, useMapGo, useWorldMap } from "./WorldMapView";
 import { PlaceToggles, usePlaces } from "./places";
 import { Problems } from "./Problems";
 import { useMapLayers } from "./useMapLayers";
-import type { VehicleMarker } from "./worldMap";
+import type { VehicleMarker, XY } from "./worldMap";
 
 export default function MapPage() {
   const { company, user, members, thresholds, memberName, membership } = useApp();
@@ -53,6 +54,14 @@ export default function MapPage() {
   useEffect(() => {
     if (map && followed) map.panTo(followed.position);
   }, [map, followed]);
+  // The second screen leads to a place that is chosen here.
+  const navigate = useNavigate();
+  const warnings = rows.find((r) => r.current && r.s.driver === user.id)?.s.warnings;
+  const go = useCallback((p: XY, name: string | null) => {
+    storeChoice(company.id, driveTo(storedChoice(company.id), destination(p, name), warnings));
+    navigate("/cockpit");
+  }, [company.id, navigate, warnings]);
+  useMapGo(map, go);
   const withoutAgent = members.filter((m) => !rows.some((r) => r.s.driver === m.user));
 
   return (

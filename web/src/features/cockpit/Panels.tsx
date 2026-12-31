@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { cx } from "../../components/ui";
 import { distance, minutes, num } from "../../lib/format";
-import { WorldMapView, useWorldMap } from "../map/WorldMapView";
+import { WorldMapView, useMapGo, useWorldMap } from "../map/WorldMapView";
 import type { VehicleMarker, WorldMap } from "../map/worldMap";
 import { type Gap, type Guide, type Mate, type XY, angle, arrival } from "./guide";
 
@@ -25,11 +25,12 @@ const roundM = (m: number) => (m >= 1000 ? distance(m) : `${num(Math.round(m / (
 const thereM = 250;
 
 /** The next turn and the place to go to, like a sign above a motorway. */
-export function GuideSign({ guide, headingDeg }: { guide: Guide; headingDeg: number | null }) {
+export function GuideSign({ guide, headingDeg, driving, onCancel }: { guide: Guide; headingDeg: number | null; /** Without a position there is no way. */ driving: boolean; onCancel: () => void }) {
   const { target, way, progress } = guide;
   const name = way?.name || target.to?.label || "";
   let content;
   if (way === null) content = <p className="text-[3.6vmin]">{target.nearest === "charger" ? "No charger is known." : "No fuel station is known."} Import a world file with points of interest, or add your own place of the type fuel.</p>;
+  else if (!driving) content = <p className="text-[3.6vmin]">{name ? <>{target.what} <strong>{name}</strong>.</> : target.nearest === "charger" ? "To the nearest charger." : "To the nearest fuel."} The way appears while you drive.</p>;
   else if (!way || !progress) content = <p className="text-[3.6vmin]">Looking for the way…</p>;
   else {
     const straight = Math.hypot(way.x - (progress.ahead[0]?.[0] ?? way.x), way.y - (progress.ahead[0]?.[1] ?? way.y));
@@ -49,7 +50,13 @@ export function GuideSign({ guide, headingDeg }: { guide: Guide; headingDeg: num
       </>
     );
   }
-  return <div role="status" aria-label="Navigation" className="flex min-h-[15vmin] items-center gap-[3vmin] rounded-lg border-2 border-white bg-[#0b5cad] px-[3vmin] py-[1.5vmin] text-white">{content}</div>;
+  return (
+    <div className="flex min-h-[15vmin] items-stretch rounded-lg border-2 border-white bg-[#0b5cad] text-white">
+      <div role="status" aria-label="Navigation" className="flex min-w-0 flex-1 items-center gap-[3vmin] px-[3vmin] py-[1.5vmin]">{content}</div>
+      <button type="button" aria-label={target.nearest ? (target.nearest === "charger" ? "Cancel charging" : "Cancel fuel") : target.what === "Drive to" ? "Cancel destination" : "Cancel directions"} onClick={onCancel}
+        className="min-w-12 shrink-0 border-l-2 border-white/40 px-[2.5vmin] text-[3.4vmin] font-bold hover:bg-white/12">Cancel</button>
+    </div>
+  );
 }
 
 /** The members who drive at the moment. */
@@ -81,19 +88,24 @@ export function ConvoyList({ list, trends }: { list: Gap[]; trends: Map<string, 
 }
 
 /** A map that follows the vehicle and shows the way and the convoy. */
-export function CockpitMap({ me, mates, guide, onMap }: { me: (XY & { headingDeg: number | null }) | null; mates: Mate[]; guide: Guide | null; onMap: (map: WorldMap | null) => void }) {
+export function CockpitMap({ me, mates, guide, onMap, onGo }: { me: (XY & { headingDeg: number | null }) | null; mates: Mate[]; guide: Guide | null; onMap: (map: WorldMap | null) => void; onGo?: ((p: XY, name: string | null) => void) | undefined }) {
   const [map, setMap] = useWorldMap();
   const [following, setFollowing] = useState(true);
+  useMapGo(map, onGo && ((p, name) => {
+    setFollowing(true);
+    onGo(p, name);
+  }));
   const markers = useMemo<VehicleMarker[]>(() => {
     const list = mates.map((m): VehicleMarker => ({ id: m.id, name: m.name, detail: `${num(m.speedKmh) ?? "–"} km/h`, position: { x: m.x, y: m.y, z: 0 }, headingDeg: m.headingDeg, current: true, own: false }));
     if (me) list.push({ id: "me", name: "You", detail: "", position: { ...me, z: 0 }, headingDeg: me.headingDeg, current: true, own: true });
     return list;
   }, [mates, me]);
   useEffect(() => {
-    onMap(map);
     if (!map) return;
+    onMap(map);
     map.setZoom(-1);
     map.onDrag = () => setFollowing(false);
+    return () => onMap(null); // nobody may draw on a map that is gone
   }, [map, onMap]);
   useEffect(() => map?.setVehicles(markers), [map, markers]);
   useEffect(() => {

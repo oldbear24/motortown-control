@@ -23,3 +23,10 @@ export function WorldMapView({ onReady, label, className }: { onReady: (map: Wor
 export function useWorldMap(): [WorldMap | null, (map: WorldMap | null) => void] {
   return useState<WorldMap | null>(null);
 }
+
+/** Lets places and points of the map be chosen as a destination. */
+export function useMapGo(map: WorldMap | null, onGo: WorldMap["onGo"] | undefined): void {
+  useEffect(() => {
+    if (map) map.onGo = onGo ?? null;
+  }, [map, onGo]);
+}

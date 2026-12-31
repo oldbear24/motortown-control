@@ -27,6 +27,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/store"
 	"github.com/oldbear24/motortown-control/internal/agent/transport"
 	"github.com/oldbear24/motortown-control/internal/agent/udp"
+	"github.com/oldbear24/motortown-control/internal/agent/voice"
 	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 	"github.com/oldbear24/motortown-control/internal/shared/warn"
 )
@@ -91,9 +92,11 @@ type Engine struct {
 	warnings     []warn.Warning
 	warned       map[string]time.Time // last tone of each kind
 	rangeM       *float64
-	guideMode    string
+	guide        voice.Choice
+	upkeep       voice.Upkeep
 
 	pilot pilot // used by the voice loop only
+	radio radio // used by the radio loop only
 }
 
 // Open prepares everything that can fail: settings, database and UDP port.
@@ -215,6 +218,7 @@ func (e *Engine) Run(ctx context.Context) error {
 	wg.Go(func() { every(ctx, time.Hour, nil, e.rotate) })
 	wg.Go(func() { every(ctx, warnEvery, nil, e.warn) })
 	wg.Go(func() { every(ctx, voiceEvery, nil, e.lead) })
+	wg.Go(func() { every(ctx, radioEvery, nil, e.listen) })
 	wg.Go(func() { every(ctx, mapsEvery, e.maps, e.loadMaps) })
 	wg.Go(func() { every(ctx, statusEvery, nil, func(context.Context) { e.publish(false) }) })
 	wg.Go(func() {
@@ -701,6 +705,23 @@ func (e *Engine) Distances(ctx context.Context, in json.RawMessage) (json.RawMes
 	return nil, errors.New("the app is not connected")
 }
 
+// Radio returns what the driver has heard on the CB radio during the last minutes, or nil
+// without a connection.
+func (e *Engine) Radio(ctx context.Context) (json.RawMessage, error) {
+	if l := e.current(); l != nil {
+		return l.client.Radio(ctx)
+	}
+	return nil, nil
+}
+
+// Talk sends a message to everybody in range.
+func (e *Engine) Talk(ctx context.Context, in json.RawMessage) (json.RawMessage, error) {
+	if l := e.current(); l != nil {
+		return l.client.Talk(ctx, in)
+	}
+	return nil, errors.New("the app is not connected")
+}
+
 // ChangeOrder takes, releases or finishes a job.
 func (e *Engine) ChangeOrder(ctx context.Context, id, action string) error {
 	if l := e.current(); l != nil {
@@ -864,6 +885,7 @@ func (e *Engine) Disconnect(ctx context.Context) (told bool, err error) {
 	e.mu.Lock()
 	l := e.link
 	e.link = nil
+	e.guide = voice.Choice{} // the place may belong to the organization
 	e.status.Connection, e.status.Company, e.status.Server, e.status.LastError, e.status.SharePosition = diagnostics.Local, "", "", "", nil
 	e.mu.Unlock()
 	if l != nil {

@@ -53,17 +53,20 @@ func TestDrives(t *testing.T) {
 func TestChoose(t *testing.T) {
 	job := &Job{ID: "j", FromName: "Mine", ToName: "Mill", ToX: 5}
 	low := []warn.Warning{{Kind: warn.LowFuel}}
+	bridge := Choice{To: &Place{X: 10.4, Y: -20, Label: "Bridge"}}
 	for _, c := range []struct {
-		mode     string
+		choice   Choice
 		job      *Job
 		warnings []warn.Warning
 		electric bool
 		want     string
 	}{
-		{Auto, nil, nil, false, ""}, {Auto, job, nil, false, "j-from"}, {Auto, job, low, false, "fuel"}, {ToJob, job, low, false, "j-from"}, {ForFuel, job, nil, true, "charger"}, {ToJob, nil, low, false, ""},
+		{Choice{}, nil, nil, false, ""}, {Choice{}, job, nil, false, "j-from"}, {Choice{}, job, low, false, "fuel"}, {Choice{Fuel: FuelNo}, job, low, false, "j-from"},
+		{Choice{Fuel: FuelNow}, job, nil, true, "charger"}, {Choice{Fuel: FuelNo}, nil, low, false, ""}, {Choice{Off: "j"}, job, nil, false, ""}, {Choice{Off: "earlier"}, job, nil, false, "j-from"},
+		{bridge, nil, nil, false, "to-10,-20"}, {bridge, job, nil, false, "to-10,-20"}, {bridge, job, low, false, "fuel"}, {Choice{To: bridge.To, Off: "j"}, job, nil, false, "to-10,-20"},
 	} {
 		got := ""
-		if x := Choose(c.mode, c.job, c.warnings, c.electric); x != nil {
+		if x := Choose(c.choice, c.job, c.warnings, c.electric); x != nil {
 			got = x.Key
 		}
 		if got != c.want {
@@ -71,8 +74,48 @@ func TestChoose(t *testing.T) {
 		}
 	}
 	job.LoadedAt = "2026-12-29 12:00:00.000Z"
-	if x := Choose(Auto, job, nil, false); x.Key != "j-to" || x.What != "Deliver to" || x.To.X != 5 {
+	if x := Choose(Choice{}, job, nil, false); x.Key != "j-to" || x.What != "Deliver to" || x.To.X != 5 {
 		t.Errorf("%+v", x)
+	}
+}
+
+func TestUpkeep(t *testing.T) {
+	percent := func(v float64) *float64 { return &v }
+	var u Upkeep
+	c := Choice{Fuel: FuelNo}
+	for _, s := range []struct {
+		fuel *float64
+		want string
+	}{{percent(14), FuelNo}, {percent(12), FuelNo}, {nil, FuelNo}, {percent(16), FuelNo}, {percent(17), FuelAuto}, {percent(80), FuelAuto}} {
+		if c = u.Next(c, s.fuel, 0, 0); c.Fuel != s.want {
+			t.Fatalf("%v: %q, want %q", s, c.Fuel, s.want)
+		}
+	}
+	c = Choice{To: &Place{X: 1000, Label: "Bridge"}}
+	for _, s := range []struct {
+		x    float64
+		want bool
+	}{{0, true}, {900, true}, {1300, true}, {1501, false}} { // there at 900, and gone at 1501
+		if c = u.Next(c, nil, s.x, 0); (c.To != nil) != s.want {
+			t.Fatalf("at %v: %+v", s.x, c)
+		}
+	}
+	if c = u.Next(Choice{To: &Place{X: 1000, Label: "Bridge"}}, nil, 1600, 0); c.To == nil {
+		t.Fatal("the same place chosen again was given up at once")
+	}
+	for _, bad := range []Choice{{Fuel: "beer"}, {To: &Place{}}, {To: &Place{X: 1e9, Label: "Far"}}} {
+		if bad.Check() == nil {
+			t.Errorf("%+v was accepted", bad)
+		}
+	}
+}
+
+// The same cases test the second screen of the website.
+func TestRadio(t *testing.T) {
+	for text, want := range map[string]string{"10-4,  good buddy": "Anna on the CB: ten 4, good buddy", "bear … the bridge": "Anna on the CB: bear … the bridge", "…": "", "at 110-4": "Anna on the CB: at 110-4"} {
+		if got := Radio("Anna", text); got != want {
+			t.Errorf("%q: %q, want %q", text, got, want)
+		}
 	}
 }
 

@@ -3,11 +3,10 @@ package runner
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"slices"
 	"time"
 
 	"github.com/oldbear24/motortown-control/internal/agent/voice"
+	"github.com/oldbear24/motortown-control/internal/shared/protocol"
 )
 
 const (
@@ -33,15 +32,34 @@ type pilot struct {
 	link   *link
 }
 
-// SetGuideMode is what the driver has chosen on the second screen: auto, job or fuel.
-func (e *Engine) SetGuideMode(mode string) error {
-	if !slices.Contains([]string{voice.Auto, voice.ToJob, voice.ForFuel}, mode) {
-		return errors.New("unknown mode")
+// Guide is what the driver has chosen: a place, fuel, or nothing for the way to the job.
+func (e *Engine) Guide() voice.Choice {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	c := e.guide
+	if c.Fuel == "" {
+		c.Fuel = voice.FuelAuto
+	}
+	return c
+}
+
+// SetGuide changes it. It counts until it is fulfilled or the app ends, also while the
+// window is closed.
+func (e *Engine) SetGuide(c voice.Choice) error {
+	if err := c.Check(); err != nil {
+		return err
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.guideMode = mode
+	e.guide = c
 	return nil
+}
+
+// keepGuide ends a choice that has been fulfilled.
+func (e *Engine) keepGuide(s *protocol.Sample) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.guide = e.upkeep.Next(e.guide, s.FuelPercent, s.Position.X, s.Position.Y)
 }
 
 // TestVoice says a sentence, so that the driver knows how loud it is.
@@ -53,8 +71,13 @@ func (e *Engine) TestVoice() {
 
 // lead says the next turn when it is time for it.
 func (e *Engine) lead(ctx context.Context) {
+	s := e.Live().Sample
+	ready := s != nil && time.Since(s.CapturedAt) <= staleAfter && (s.Paused == nil || !*s.Paused) && s.Position != nil
+	if ready {
+		e.keepGuide(s)
+	}
 	e.mu.Lock()
-	on, mode, warnings, started := e.cfg.Voice && e.Say != nil, e.guideMode, e.warnings, e.status.StartedAt
+	on, choice, warnings, started := e.cfg.Voice && e.Say != nil, e.guide, e.warnings, e.status.StartedAt
 	e.mu.Unlock()
 	l := e.current()
 	if !on || l == nil {
@@ -64,18 +87,17 @@ func (e *Engine) lead(ctx context.Context) {
 	if e.pilot.link != l { // another organization
 		e.pilot = pilot{link: l}
 	}
-	p, now := &e.pilot, e.Live()
-	s := now.Sample
-	if s == nil || time.Since(s.CapturedAt) > staleAfter || (s.Paused != nil && *s.Paused) || s.Position == nil {
+	if !ready {
 		return
 	}
+	p := &e.pilot
 	if time.Since(p.jobAt) >= jobEvery {
 		p.jobAt = time.Now()
 		if job, err := myJob(ctx, l); err == nil {
 			p.job = job
 		}
 	}
-	target := voice.Choose(mode, p.job, warnings, s.EnergyKwh != nil)
+	target := voice.Choose(choice, p.job, warnings, s.EnergyKwh != nil)
 	if target == nil {
 		p.guide.Next(voice.State{})
 		p.target, p.way, p.known = "", nil, false

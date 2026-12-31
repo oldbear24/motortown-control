@@ -130,8 +130,20 @@ test("it is connected through the browser and sends the earlier drive", async ({
   await expect(page.getByRole("status", { name: "Navigation" })).toContainText("Load at Coal Pit", { timeout: 30_000 });
   await page.getByRole("button", { name: "Map", exact: true }).click();
   await expect(page.locator(".vehicle-marker", { hasText: "You" })).toBeVisible();
+  // A destination stays when the large gauges are closed, because the app may speak.
+  await page.getByRole("button", { name: "Destination", exact: true }).click();
+  await page.getByRole("button", { name: /Newport/ }).click();
+  await expect(page.getByRole("status", { name: "Navigation" })).toContainText("Drive to Newport");
+  await page.getByRole("button", { name: "CB", exact: true }).click();
+  await page.getByRole("button", { name: "Channel up" }).click();
+  await expect(page.getByLabel("Channel 20")).toBeVisible();
+  await page.getByRole("button", { name: /^10-4/ }).click();
+  await expect(page.getByRole("status", { name: "Transmission" })).toHaveText("Nobody is in range.");
+  await expect(page.getByRole("list", { name: "Heard on this channel" })).toContainText("You: 10-4");
   await page.getByRole("button", { name: "Values" }).click();
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Cancel destination" }).click();
+  await expect(page.getByRole("heading", { name: "Destination" })).toHaveCount(0);
   await open("Map");
   await expect(page.locator("img.world-image")).toHaveCount(2, { timeout: 45_000 });
   await expect(page.locator(".place-marker")).toHaveCount(1);

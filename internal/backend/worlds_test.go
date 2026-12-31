@@ -174,8 +174,15 @@ func TestMapsOfTheApp(t *testing.T) {
 	company, other := e.Company(owner, "Org", false), e.Company(stranger, "Other", false)
 	mine, foreign := e.Pair(company, owner), e.Pair(other, stranger)
 	e.Must(201, "POST", api+"/worlds/import?company="+company, owner.Token, worldFile(t, smallWorld("Island")))
+	e.Must(200, "POST", records("map_points"), owner.Token, map[string]any{"company": company, "label": "Our yard", "type": "garage", "x": 7, "y": 8, "source": "manual"})
 	answer := e.Must(200, "GET", api+"/agents/maps", mine.Token, nil).JSON
-	if places := answer["places"].([]any); len(places) != 2 || places[0].(map[string]any)["note"] != "Diesel" {
+	places, sites := answer["places"].([]any), 0
+	for _, p := range places {
+		if p.(map[string]any)["kind"] == "site" {
+			sites++
+		}
+	}
+	if own := places[len(places)-1].(map[string]any); len(places) != 3+sites || sites == 0 || places[0].(map[string]any)["note"] != "Diesel" || own["kind"] != "garage" || own["name"] != "Our yard" || own["x"] != 7.0 {
 		t.Fatalf("%v", places)
 	}
 	list := answer["maps"].([]any)

@@ -249,6 +249,15 @@ export interface RouteStop extends Base, Stop {
   route: string;
   order: number;
 }
+/** A message on the CB radio, as one member has heard it. */
+export interface CbHeard extends Base {
+  user: string;
+  sender: string;
+  channel: number;
+  text: string;
+  /** From 1 to 9, and null for an own message. */
+  signal: number | null;
+}
 export interface MapPoint extends Base {
   label: string;
   type: "depot" | "bus_stop" | "delivery" | "fuel" | "garage" | "taxi" | "landmark" | "other";

@@ -131,13 +131,31 @@ test("a vehicle is linked once and stays linked", async () => {
   await expect(page.locator("img.world-image")).toHaveCount(2);
   await page.getByRole("button", { name: "Nearest fuel" }).click();
   await expect(sign).toContainText("Refuel at Harbour fuel");
-  await page.getByRole("button", { name: "Back to the job" }).click();
+  await page.getByRole("button", { name: "Cancel fuel" }).click();
   await expect(sign).toContainText("North Mine");
+  // Any place can be the destination: by its name, and on the map.
+  await page.getByRole("button", { name: "Destination", exact: true }).click();
+  await page.getByRole("searchbox", { name: "Search places" }).fill("steel");
+  await page.getByRole("button", { name: /Steel Mill/ }).click();
+  await expect(sign).toContainText("Drive to Steel Mill");
+  await page.getByRole("button", { name: "Cancel destination" }).click();
+  await expect(sign).toContainText("Load at North Mine");
+  await page.getByRole("application").click({ position: { x: 60, y: 60 } });
+  await page.getByRole("button", { name: "Drive here" }).click();
+  await expect(sign).toContainText(/Drive to the chosen point, \d+ m/); // the map shows less than a kilometre
+  await page.reload(); // it is still the destination, also after looking elsewhere
+  await expect(sign).toContainText("Drive to the chosen point");
+  await page.getByRole("button", { name: "Cancel destination" }).click();
+  await page.getByRole("button", { name: "Cancel directions" }).click();
+  await expect(sign).toHaveCount(0);
+  await page.getByRole("button", { name: "Way to the job" }).click();
+  await expect(sign).toContainText("Load at North Mine");
   await page.getByRole("button", { name: "Convoy" }).click();
   await expect(page.getByText("Nobody else is driving with a visible position.")).toBeVisible();
   await page.getByRole("button", { name: "Values" }).click();
   await page.getByRole("button", { name: "Close" }).click();
   await page.setViewportSize({ width: 1360, height: 860 });
+  await expect(page.getByRole("link", { name: "Show trip" })).toBeVisible(); // loaded again after the reload
 
   await agent.stop(); // the app is restarted, so a new drive begins
   drive();
@@ -189,6 +207,8 @@ test("a challenge takes the times of earlier drives", async () => {
 
 test("tyre wear and everything else can be looked up later", async () => {
   await page.goto("/trips");
+  // Drives of more than 500 m can be compared, and the latest one is still going on.
+  await expect(page.getByRole("row").nth(1)).toContainText(/[6-9]\d\d m|\d\.\d km/, { timeout: 60_000 });
   const trip = page.getByRole("row", { name: /My Semi/ }).last();
   await expect(trip).toContainText("%");
   await trip.getByRole("link").click();

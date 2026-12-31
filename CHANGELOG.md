@@ -2,6 +2,20 @@
 
 The application uses semantic versioning. The upload schema has its own version (currently 3).
 
+## 0.8.0 – 2026-12-31
+
+- **Navigation to any place:** choose **Destination** on the second screen or in the app's large gauges, search by name or take the nearest place of a kind, with
+  the distance by road. Or select a place or any point on the map and choose **Drive here**. It ends by itself after you were there. In the app, the voice leads
+  you there while the window is closed.
+- **Cancel** on the navigation sign: fuel, a destination, or the way to the job. Fuel can now be cancelled without a job too; it asks again after you have refuelled.
+- **CB radio** on the second screen and in the large gauges: 40 channels, quick messages and short texts. Only members who drive within about 6 km hear you, and
+  from 3 km on, words are lost in the noise. With the voice on, messages are read aloud. They are deleted after 12 hours.
+- The map of the app also shows the places that your organization has entered itself, and its production sites.
+- Fixed: the large gauges and the second screen could stop working when new places or roads arrived after leaving their map.
+- Fixed: without a position, the navigation sign said "Looking for the way" forever.
+
+Update the server first; the app follows by itself.
+
 ## 0.7.0 – 2026-12-30
 
 - **Vehicle and cargo:** a picture of your vehicle with its trailers behind it and what they carry now, under **Driving**, **My driving** and as **Cargo** on

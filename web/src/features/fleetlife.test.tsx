@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { vehicleNumber } from "../lib/vehicle";
 import type { MapPlace, Order, Rank } from "../types";
 import { Cockpit } from "./cockpit/Cockpit";
+import { noChoice } from "./cockpit/guide";
 import { type ConditionTrip, wearRates } from "./condition/ConditionView";
 import { AllValues } from "./driving/AllValues";
 import { TripStatsPanel, per100Km } from "./driving/TripStats";
@@ -76,7 +77,7 @@ describe("second screen", () => {
   it("shows warnings and marks what is wrong", () => {
     const close = vi.fn();
     localStorage.clear();
-    show(<Cockpit me={null} mates={[]} onMap={() => undefined} m={{ speedKmh: 97, speedLimitKmh: 80, gear: -1, coolantTempC: 104, fuelPercent: 40, rpm: 1000, maxRpm: 2000, wheels: [{ f: 1, r: -1, tire: 80, brake: 1, damage: 0.72 }, { f: 1, r: 1, tire: 82, brake: 1, damage: 0.1 }] }} rangeM={123_000} warnings={[{ kind: "coolant_high", severity: "warning", message: "The coolant is getting hot: 104 °C." }]} status="Live" onClose={close} />);
+    show(<Cockpit choice={noChoice} onChoice={() => undefined} me={null} mates={[]} onMap={() => undefined} m={{ speedKmh: 97, speedLimitKmh: 80, gear: -1, coolantTempC: 104, fuelPercent: 40, rpm: 1000, maxRpm: 2000, wheels: [{ f: 1, r: -1, tire: 80, brake: 1, damage: 0.72 }, { f: 1, r: 1, tire: 82, brake: 1, damage: 0.1 }] }} rangeM={123_000} warnings={[{ kind: "coolant_high", severity: "warning", message: "The coolant is getting hot: 104 °C." }]} status="Live" onClose={close} />);
     expect(screen.getByRole("alert").textContent).toContain("getting hot");
     expect(screen.getByText("R")).toBeTruthy();
     expect(screen.getByText("lasts about 123.0 km")).toBeTruthy();
@@ -85,7 +86,7 @@ describe("second screen", () => {
     expect(close).toHaveBeenCalled();
   });
   it("works without any data", () => {
-    show(<Cockpit me={null} mates={[]} onMap={() => undefined} m={{}} rangeM={null} warnings={null} status="No driving data yet" onClose={() => undefined} />);
+    show(<Cockpit choice={noChoice} onChoice={() => undefined} me={null} mates={[]} onMap={() => undefined} m={{}} rangeM={null} warnings={null} status="No driving data yet" onClose={() => undefined} />);
     expect(screen.getByText("No driving data yet")).toBeTruthy();
     expect(render(<Warnings list={[]} />).container.innerHTML).toBe("");
   });

@@ -16,6 +16,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/hook"
 
 	"github.com/oldbear24/motortown-control/internal/backend/auth"
+	"github.com/oldbear24/motortown-control/internal/backend/cb"
 	"github.com/oldbear24/motortown-control/internal/backend/challenges"
 	"github.com/oldbear24/motortown-control/internal/backend/fleet"
 	"github.com/oldbear24/motortown-control/internal/backend/goals"
@@ -80,6 +81,7 @@ func Register(app core.App, cfg kit.Config, version string) *jobs.Runner {
 		challenges.Register(se)
 		races.Register(se)
 		goals.Register(se)
+		cb.Register(se, cfg, agents)
 		if err := notify.Register(se); err != nil {
 			return err
 		}

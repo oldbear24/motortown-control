@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { type Target, type Way, follow } from "./guide";
-import { Announcer, freshWarnings, spokenMetres, spokenMinutes } from "./voice";
+import { Announcer, freshWarnings, spokenMetres, spokenMinutes, spokenRadio } from "./voice";
 
 interface Drive {
   name: string;
@@ -27,6 +27,9 @@ describe("voice", () => {
   it("writes numbers as they are spoken", () => {
     expect([3, 96, 130, 949, 990, 1490, 9940, 12_400].map(spokenMetres)).toEqual(["10 metres", "100 metres", "150 metres", "950 metres", "1 kilometre", "1.5 kilometres", "9.9 kilometres", "12 kilometres"]);
     expect([5, 400, 3600, 5000].map(spokenMinutes)).toEqual(["about a minute", "about 7 minutes", "about 1 h", "about 1 h 23 minutes"]);
+  });
+  it("reads the CB radio", () => {
+    expect(["10-4,  good buddy", "bear … the bridge", "…", "at 110-4"].map((s) => spokenRadio("Anna", s))).toEqual(["Anna on the CB: ten 4, good buddy", "Anna on the CB: bear … the bridge", "", "Anna on the CB: at 110-4"]);
   });
   it("tells a warning once", () => {
     const told = new Map<string, number>();

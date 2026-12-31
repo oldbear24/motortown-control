@@ -77,7 +77,8 @@ func populate(e *testutil.Env, owner testutil.User, name string) fixtureData {
 		e.T.Fatal(err)
 	}
 	e.Must(200, "POST", api+"/sessions/"+session.Id+"/vehicle", owner.Token, map[string]any{"vehicleId": f.ids["vehicles"], "remember": true})
-	for _, c := range []string{"memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops", "vehicle_links", "orders", "handlings", "challenge_runs", "ledger", "badges", "race_tracks", "race_laps"} {
+	e.Must(200, "POST", api+"/cb", owner.Token, map[string]any{"company": f.company, "channel": 19, "text": "Radio check"})
+	for _, c := range []string{"cb_messages", "memberships", "agents", "sessions", "live_vehicle_states", "trips", "audit_events", "invitations", "route_stops", "vehicle_links", "orders", "handlings", "challenge_runs", "ledger", "badges", "race_tracks", "race_laps"} {
 		r, err := e.App.FindFirstRecordByData(c, "company", f.company)
 		if err != nil {
 			e.T.Fatalf("no %s record: %v", c, err)
@@ -182,6 +183,7 @@ func TestNoCrossTenantAccess(t *testing.T) {
 		{"GET", "/laps/" + mine.ids["race_laps"] + "/trace", nil},
 		{"GET", "/laps/" + mine.ids["challenge_runs"] + "/trace", nil},
 		{"POST", "/navigation", map[string]any{"company": mine.company, "from": map[string]any{"x": 0, "y": 0}, "nearest": "fuel"}},
+		{"POST", "/cb", map[string]any{"company": mine.company, "channel": 19, "text": "Hello"}},
 		{"POST", "/routes/distances", map[string]any{"company": mine.company, "pairs": []any{}}},
 		{"POST", "/challenges", challenge(mine.company, nil)},
 		{"GET", "/challenges/" + mine.ids["challenges"] + "/times", nil},
@@ -270,6 +272,10 @@ func TestRoles(t *testing.T) {
 		{"create goal", "POST", api + "/goals", map[string]any{"company": f.company, "measure": "jobs", "target": 1, "period": "week"}, map[string]int{"owner": 201, "admin": 201, "dispatcher": 201, "viewer": 403}},
 		{"write goal directly", "PATCH", records("goals") + "/" + f.ids["goals"], map[string]any{"target": 2}, map[string]int{"owner": 403, "viewer": 403}},
 		{"delete goal", "DELETE", api + "/goals/" + f.ids["goals"], nil, map[string]int{"viewer": 403}},
+		{"talk on the CB without driving", "POST", api + "/cb", map[string]any{"company": f.company, "channel": 19, "text": "Hello"}, map[string]int{"admin": 409, "dispatcher": 409, "viewer": 409}},
+		{"read the CB of others", "GET", records("cb_messages") + "/" + f.ids["cb_messages"], nil, map[string]int{"owner": 200, "admin": 404, "dispatcher": 404, "viewer": 404}},
+		{"forge a CB message", "POST", records("cb_messages"), map[string]any{"company": f.company, "user": viewer.ID, "sender": owner.ID, "channel": 19, "text": "x"}, map[string]int{"owner": 403, "viewer": 403}},
+		{"change a CB message", "PATCH", records("cb_messages") + "/" + f.ids["cb_messages"], map[string]any{"text": "x"}, map[string]int{"owner": 403, "viewer": 403}},
 		{"give a badge", "POST", records("badges"), map[string]any{"company": f.company, "user": viewer.ID, "badge": "distance", "level": 4}, map[string]int{"owner": 403, "viewer": 403}},
 		{"write ledger directly", "PATCH", records("ledger") + "/" + f.ids["ledger"], map[string]any{"amount": 1}, map[string]int{"owner": 403, "viewer": 403}},
 		{"write lap directly", "PATCH", records("race_laps") + "/" + f.ids["race_laps"], map[string]any{"seconds": 1}, map[string]int{"owner": 403, "viewer": 403}},

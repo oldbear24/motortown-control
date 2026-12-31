@@ -1,4 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import type { CbMessage } from "../features/cockpit/CbRadio";
+import type { Choice } from "../features/cockpit/guide";
 import type { MapImage } from "../features/map/worldMap";
 import type { Affine, LiveState, MapPlace, Metrics, Order, Position, TrackPoint, Trip, VehicleRef, Warning } from "../types";
 
@@ -41,7 +44,9 @@ export interface AppState {
   unsentTrips: number;
   waitingForBrowser: boolean;
   connectProblem: string;
-  settings: { port: string; shareMoney: boolean; autoUpdate: boolean; sound: boolean; voice: boolean; autostart: boolean; autostartAvailable: boolean };
+  /** Where the driver wants to go. The program keeps it, so the voice leads there without the window. */
+  guide: Choice;
+  settings: { port: string; shareMoney: boolean; autoUpdate: boolean; sound: boolean; voice: boolean; cb: boolean; cbChannel: number; autostart: boolean; autostartAvailable: boolean };
 }
 export type LiveSample = Metrics & { vehicleRef: VehicleRef | null; position: Position | null; capturedAt: string };
 export type LocalTrip = Pick<Trip, "id" | "startedAt" | "endedAt" | "durationS" | "movingS" | "distanceM" | "distanceMethod" | "maxSpeedKmh" | "avgMovingSpeedKmh" | "fuelUsedL" | "energyUsedKwh" | "vehicleRef" | "quality" | "condition" | "stats"> & { active: boolean; synced: boolean };
@@ -63,6 +68,20 @@ export interface Team {
 }
 
 export const useAppState = () => useQuery({ queryKey: ["state"], refetchInterval: 1000, queryFn: () => local<AppState>("GET", "/state") });
+/** Changes the destination, and shows it at once. */
+export function useSetGuide() {
+  const client = useQueryClient();
+  return useCallback(async (guide: Choice) => {
+    await client.cancelQueries({ queryKey: ["state"] });
+    client.setQueryData<AppState>(["state"], (s) => s && { ...s, guide });
+    try {
+      await local("POST", "/guide", guide);
+    } finally {
+      void client.invalidateQueries({ queryKey: ["state"] });
+    }
+  }, [client]);
+}
+export const useCb = (connected: boolean) => useQuery({ queryKey: ["cb"], enabled: connected, refetchInterval: 2000, retry: false, queryFn: async () => (await local<{ messages: CbMessage[] } | null>("GET", "/cb"))?.messages ?? [] });
 export const useLive = () => useQuery({ queryKey: ["live"], refetchInterval: 200, structuralSharing: false, queryFn: () => local<{ sample: LiveSample | null; ageMs: number; warnings: Warning[] | null; rangeM: number | null }>("GET", "/live") });
 export const useHistory = () => useQuery({ queryKey: ["history"], refetchInterval: 5000, queryFn: async () => (await local<{ points: { at: string; sample: LiveSample }[] }>("GET", "/history?minutes=10")).points.map((p) => ({ at: p.at, metrics: p.sample, position: p.sample.position, break: false })) });
 /** The voice of Windows that reads directions aloud. */

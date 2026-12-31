@@ -104,8 +104,49 @@ test("the second screen shows the convoy and the way to fuel", async () => {
   await expect(olga.locator(".vehicle-marker", { hasText: "Petr Friend" })).toBeAttached();
   await olga.getByRole("button", { name: "Nearest fuel" }).click();
   await expect(olga.getByRole("status", { name: "Navigation" })).toContainText(/Refuel at|No fuel station is known/);
+  await olga.getByRole("button", { name: "Cancel fuel" }).click(); // she has no job, so there is no way to show
+  await expect(olga.getByRole("status", { name: "Navigation" })).toHaveCount(0);
   await olga.getByRole("button", { name: "Values" }).click();
   await olga.getByRole("button", { name: "Close" }).click();
+});
+
+test("a place on the map becomes the destination", async () => {
+  await olga.goto("/map");
+  await olga.locator('.leaflet-marker-icon[title="Harbor"]').click();
+  await olga.getByRole("button", { name: "Drive here" }).click();
+  await expect(olga.getByRole("status", { name: "Navigation" })).toContainText("Drive to Harbor");
+  await olga.getByRole("button", { name: "Cancel destination" }).click();
+});
+
+test("they talk on the CB radio", async () => {
+  await petr.goto("/cockpit");
+  await olga.goto("/cockpit");
+  await olga.getByRole("button", { name: "CB", exact: true }).click();
+  await expect(olga.getByLabel("Channel 19")).toBeVisible();
+  await olga.getByRole("textbox", { name: "Message" }).fill("<b>Follow me</b> to the harbour");
+  await olga.getByRole("button", { name: "Send" }).click();
+  await expect(olga.getByRole("status", { name: "Transmission" })).toHaveText("One driver is in range.");
+  // The simulated vehicles are near each other, so nothing is lost. The text is no HTML.
+  await expect(petr.getByRole("status", { name: "Heard on the CB" })).toContainText("Olga Owner: <b>Follow me</b> to the harbour");
+  await petr.getByRole("button", { name: "CB", exact: true }).click();
+  await petr.getByRole("button", { name: /^10-4/ }).click();
+  await expect(olga.getByRole("list", { name: "Heard on this channel" })).toContainText("Petr Friend: 10-4");
+  await olga.getByRole("button", { name: "Channel up" }).click();
+  await expect(olga.getByRole("list", { name: "Heard on this channel" })).toContainText("Nothing heard");
+  await olga.getByRole("button", { name: "Channel down" }).click();
+  if (process.env.SHOTS) {
+    await olga.setViewportSize({ width: 1180, height: 760 });
+    await olga.screenshot({ path: `${process.env.SHOTS}/cb.png` });
+    await olga.getByRole("button", { name: "Destination", exact: true }).click();
+    await olga.waitForTimeout(1000);
+    await olga.screenshot({ path: `${process.env.SHOTS}/destination.png` });
+    await petr.setViewportSize({ width: 390, height: 800 });
+    await petr.screenshot({ path: `${process.env.SHOTS}/cb-phone.png` });
+    await petr.setViewportSize({ width: 1360, height: 860 });
+    await olga.setViewportSize({ width: 1360, height: 860 });
+  }
+  await olga.getByRole("button", { name: "Values" }).click();
+  await petr.getByRole("button", { name: "Values" }).click();
   await olga.goto("/map");
 });
 

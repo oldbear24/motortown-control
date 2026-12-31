@@ -32,6 +32,9 @@ type Config struct {
 	Sound bool `json:"sound"`
 	// Voice reads directions and warnings aloud. It is off unless the user enables it.
 	Voice bool `json:"voice"`
+	// CB is the switch of the CB radio, and CBChannel what it is tuned to.
+	CB        bool `json:"cb"`
+	CBChannel int  `json:"cbChannel"`
 	// AutoUpdate installs newer versions of the app while it is not needed.
 	AutoUpdate bool `json:"autoUpdate"`
 	// LastServer fills the form after a disconnect.
@@ -43,7 +46,7 @@ func (c Config) Connected() bool { return c.ServerURL != "" && c.AgentID != "" }
 
 // Default returns safe defaults.
 func Default() Config {
-	return Config{ListenAddress: "127.0.0.1:33330", SampleMillis: 1000, UploadMillis: 1000, StoreMaxMB: 500, AutoUpdate: true, Sound: true}
+	return Config{ListenAddress: "127.0.0.1:33330", SampleMillis: 1000, UploadMillis: 1000, StoreMaxMB: 500, AutoUpdate: true, Sound: true, CB: true, CBChannel: 19}
 }
 
 // Dir returns the per-user data directory. MTFLEET_AGENT_DIR overrides it, for tests and
@@ -101,6 +104,9 @@ func (c *Config) Validate() error {
 	}
 	if c.SampleMillis < 200 || c.SampleMillis > 10_000 || c.UploadMillis < 500 || c.UploadMillis > 60_000 {
 		return errors.New("sampleMillis or uploadMillis is out of range")
+	}
+	if c.CBChannel < 1 || c.CBChannel > 40 {
+		return errors.New("cbChannel must be between 1 and 40")
 	}
 	if c.StoreMaxMB < 10 || c.StoreMaxMB > 100_000 {
 		return errors.New("storeMaxMb is out of range")
