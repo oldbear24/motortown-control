@@ -22,7 +22,7 @@ import (
 	"github.com/oldbear24/motortown-control/internal/agent/update"
 )
 
-var version = "0.7.0-dev" // set by the release build
+var version = "0.8.0-dev" // set by the release build
 
 //go:embed all:dist
 var dist embed.FS
